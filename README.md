@@ -50,7 +50,7 @@ LANShare 是一款运行在 Android 平台上的局域网文件传输工具。�
 - **最低支持版本**：Android 4.4.2（API 14）
 - **目标编译版本**：Android 13（API 33）
 - **构建工具**：Gradle + Android Gradle Plugin 7.0.4
-- **架构**：多模块（`:app` 主应用 + `:mnvideoplayerlibrary` 视频播放库）
+- **架构**：多模块（`:app` 主应用 + `:player` 视频播放库）
 
 ### 主要依赖
 
@@ -90,7 +90,7 @@ LANShare/
 │   │   ├── assets/web/           # Web 前端资源
 │   │   └── res/                  # 资源文件
 │   └── libs/                     # 本地 JAR 依赖
-├── mnvideoplayerlibrary/         # 视频播放库模块
+├── player/         # 视频播放库模块
 └── build.gradle                  # 根构建配置
 ```
 
