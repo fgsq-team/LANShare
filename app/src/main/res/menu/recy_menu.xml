@@ -11,6 +11,9 @@
         android:id="@+id/menu_copy"
         android:title="@string/copy_text" />
     <item
+        android:id="@+id/menu_free_copy"
+        android:title="@string/free_copy_text" />
+    <item
         android:id="@+id/menu_multiple_select_del"
         android:title="多选删除" />
 

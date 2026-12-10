@@ -1,0 +1,86 @@
+package com.fgsqw.lanshare.activity;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.Bundle;
+
+import com.fgsqw.lanshare.App;
+import com.fgsqw.lanshare.R;
+import com.fgsqw.lanshare.stream.StreamManager;
+import com.fgsqw.lanshare.service.ScreenCaptureService;
+import com.fgsqw.lanshare.toast.T;
+
+/**
+ * 投屏授权页：每次投屏都必须由用户在系统界面上手动确认，无法静默启动。
+ * 顺手申请录音权限（用于系统内录），拒绝也不影响无声投屏。
+ *
+ * @author fgsq
+ * @version 1.0
+ */
+public class ScreenCaptureActivity extends Activity {
+
+    private static final int REQUEST_CODE = 0x5C7E;
+    private static final int REQUEST_AUDIO_PERMISSION = 0x5C7D;
+
+    public static void start(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            StreamManager.getScreen().onCaptureError(
+                    App.getResString(R.string.screen_cast_unsupported));
+            return;
+        }
+        Intent intent = new Intent(context, ScreenCaptureActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                    REQUEST_AUDIO_PERMISSION);
+            return;
+        }
+        requestProjection();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQUEST_AUDIO_PERMISSION) {
+            requestProjection();
+        }
+    }
+
+    private void requestProjection() {
+        MediaProjectionManager manager =
+                (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        if (manager == null) {
+            StreamManager.getScreen().onCaptureError(
+                    App.getResString(R.string.screen_cast_unsupported));
+            finish();
+            return;
+        }
+        startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CODE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_CODE && resultCode == RESULT_OK && data != null) {
+            ScreenCaptureService.start(this, resultCode, data);
+        } else {
+            StreamManager.getScreen().onCaptureError(
+                    App.getResString(R.string.screen_cast_denied));
+            T.s(R.string.screen_cast_denied);
+        }
+        finish();
+    }
+}

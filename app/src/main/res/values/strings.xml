@@ -24,6 +24,24 @@
     <string name="send_message_hint">长按发送至设备剪切板</string>
     <string name="cancelled">已取消</string>
     <string name="copy_text">复制文本</string>
+    <string name="copy">复制</string>
+    <string name="free_copy_text">自由复制文本</string>
+
+    <string name="screen_cast">网页投屏</string>
+    <string name="screen_cast_notification">网页端正在查看屏幕画面，点按可停止投屏</string>
+    <string name="screen_cast_started">投屏已开启，网页端正在观看</string>
+    <string name="screen_cast_unsupported">当前系统不支持投屏</string>
+    <string name="screen_cast_denied">已拒绝录屏授权</string>
+
+    <string name="camera_cast">远程相机</string>
+    <string name="camera_cast_notification">网页端正在查看相机画面，点按可停止</string>
+    <string name="camera_cast_started">远程相机已开启，网页端正在观看</string>
+    <string name="camera_unsupported">当前系统不支持远程相机</string>
+    <string name="camera_permission_denied">已拒绝相机权限</string>
+    <string name="stream_stop">停止</string>
+    <string name="stream_alert_screen">网页端正在查看屏幕画面</string>
+    <string name="stream_alert_camera">网页端正在查看相机画面</string>
+    <string name="stream_alert_both">网页端正在查看屏幕和相机画面</string>
 
     <string name="delete_message">清理消息</string>
     <string name="scan">扫码输入到消息框</string>

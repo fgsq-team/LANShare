@@ -18,6 +18,7 @@ public class MsgHolder extends AbsMsgHolder {
     public TextView content;
     public TextView user;
     public ImageView header;
+    public View message;
     public CheckBox checkBox;
 
     public MsgHolder(boolean isLeft, LayoutInflater mInflater, ViewGroup viewGroup) {
@@ -29,6 +30,7 @@ public class MsgHolder extends AbsMsgHolder {
         content = itemView.findViewById(R.id.chat_content);
         user = itemView.findViewById(R.id.chat_item_tv_user);
         header = itemView.findViewById(R.id.chat_item_header);
+        message = itemView.findViewById(R.id.rc_message);
         checkBox = itemView.findViewById(R.id.chat_item_check_box);
     }
 

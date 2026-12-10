@@ -85,3 +85,5 @@ lint/outputs/
 lint/tmp/
 # lint/reports/
 /app/release
+.openidea
+keystore.properties

@@ -41,6 +41,12 @@
         android:orderInCategory="100"
         android:title="远程绘图"
         app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_screen_cast"
+        android:orderInCategory="100"
+        android:title="@string/screen_cast"
+        app:showAsAction="never" />
 <!--
     <item
         android:id="@+id/menu_acquire_advanced_version"

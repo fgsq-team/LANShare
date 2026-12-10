@@ -1047,3 +1047,294 @@ html, body {
 .chat-body-no-save .chat_content {
     background-color: var(--t-bg);
 }
+
+/* 网页投屏 / 远程相机 */
+.stream-card {
+    overflow: hidden;
+}
+
+.stream-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--t-border);
+}
+
+.stream-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.stream-heading h4 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--t-text);
+    white-space: nowrap;
+}
+
+.stream-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background-color: var(--t-card-variant);
+    color: var(--t-text-sec);
+    font-size: 12px;
+    line-height: 18px;
+    word-break: break-all;
+}
+
+.stream-status::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: var(--t-text-dis);
+    flex-shrink: 0;
+}
+
+.stream-status.is-pending::before {
+    background-color: var(--t-accent);
+}
+
+.stream-status.is-live {
+    background-color: var(--t-primary-light);
+    color: var(--t-primary-dark);
+}
+
+.stream-status.is-live::before {
+    background-color: var(--t-primary);
+    animation: stream-pulse 2s ease-in-out infinite;
+}
+
+.stream-status.is-error {
+    background-color: var(--t-error);
+    color: #fff;
+}
+
+.stream-status.is-error::before {
+    background-color: #fff;
+}
+
+@keyframes stream-pulse {
+    0%, 100% {
+        box-shadow: 0 0 0 0 var(--t-focus-ring);
+    }
+    50% {
+        box-shadow: 0 0 0 4px transparent;
+    }
+}
+
+.stream-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.stream-actions .btn {
+    min-height: 36px;
+    padding: 6px 16px;
+    font-size: 13px;
+}
+
+.stream-tip {
+    padding: 12px 20px 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--t-text-dis);
+}
+
+.stream-wrap {
+    padding: 14px 20px 20px;
+}
+
+/* 尺寸由 lanshareStream.js 按流分辨率和旋转角度计算，这里只给默认占位 */
+.stream-stage {
+    position: relative;
+    margin: 0 auto;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--t-card-variant);
+    border: 1px solid var(--t-border);
+    border-radius: 12px;
+    overflow: hidden;
+    transition: background-color 0.2s ease;
+}
+
+.stream-stage.is-live {
+    background-color: #000;
+    border-color: #000;
+}
+
+/* 空闲时不铺满整屏宽高比，给个高度上限免得大片空白 */
+.stream-stage:not(.is-live) {
+    max-height: min(52vh, 540px);
+}
+
+.stream-video {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.stream-stage.is-live .stream-video {
+    background: #000;
+}
+
+.stream-placeholder {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    text-align: center;
+    color: var(--t-text-dis);
+    pointer-events: none;
+}
+
+.stream-placeholder svg {
+    width: 44px;
+    height: 44px;
+    margin-bottom: 8px;
+    opacity: 0.5;
+}
+
+.stream-empty-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--t-text-sec);
+}
+
+.stream-empty-sub {
+    margin: 4px 0 0;
+    font-size: 12px;
+}
+
+.stream-stage.is-live .stream-placeholder {
+    display: none;
+}
+
+/* 全屏按钮：出画面后才出现，点了就和点画面一样切换全屏 */
+.stream-fs-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 3;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background-color: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    cursor: pointer;
+    opacity: 0.72;
+    transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.stream-fs-btn:hover,
+.stream-fs-btn:focus-visible {
+    opacity: 1;
+    background-color: rgba(0, 0, 0, 0.72);
+    outline: none;
+}
+
+.stream-fs-btn svg {
+    width: 18px;
+    height: 18px;
+}
+
+.stream-fs-btn .fs-exit {
+    display: none;
+}
+
+.stream-stage.is-live .stream-fs-btn {
+    display: inline-flex;
+}
+
+.stream-stage.is-fullscreen .stream-fs-btn .fs-enter {
+    display: none;
+}
+
+.stream-stage.is-fullscreen .stream-fs-btn .fs-exit {
+    display: block;
+}
+
+/* 全屏看画面时按钮自己淡出，动一下鼠标或点屏幕再回来 */
+.stream-stage.is-fullscreen .stream-fs-btn.is-idle {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* 原生全屏和伪全屏都把舞台铺满、去掉圆角边框 */
+.stream-stage:fullscreen,
+.stream-stage:-webkit-full-screen,
+.stream-stage.is-pseudo-fullscreen {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    aspect-ratio: auto;
+    border: 0;
+    border-radius: 0;
+    background-color: #000;
+}
+
+.stream-stage.is-pseudo-fullscreen {
+    z-index: 9000;
+}
+
+/* 伪全屏时锁住页面滚动，退出后恢复 */
+body.stream-fs-open {
+    overflow: hidden;
+}
+
+@media screen and (max-width: 639px) {
+    .stream-header {
+        padding: 12px 14px;
+    }
+
+    .stream-tip {
+        padding: 10px 14px 0;
+    }
+
+    .stream-wrap {
+        padding: 12px 14px 16px;
+    }
+
+    .stream-actions {
+        width: 100%;
+    }
+
+    .stream-actions .btn {
+        flex: 1 1 calc(50% - 4px);
+    }
+
+    .stream-fs-btn {
+        width: 40px;
+        height: 40px;
+    }
+}

@@ -12,6 +12,53 @@
     <!-- Toolbar -->
     <include layout="@layout/base_toobar" />
 
+    <!-- 网页端投屏/相机访问提示条 -->
+    <LinearLayout
+        android:id="@+id/stream_alert_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/errorTextColor"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingLeft="16dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="8dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone"
+        tools:ignore="RtlSymmetry">
+
+        <TextView
+            android:id="@+id/stream_alert_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="@android:color/white"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            tools:text="网页端正在查看相机画面" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/stream_alert_stop"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:paddingStart="12dp"
+            android:paddingLeft="12dp"
+            android:paddingEnd="12dp"
+            android:paddingRight="12dp"
+            android:text="@string/stream_stop"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- Content Area -->
     <RelativeLayout
         android:layout_width="match_parent"

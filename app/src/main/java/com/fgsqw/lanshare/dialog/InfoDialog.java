@@ -51,6 +51,7 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
     private int mode = MODE_CONFIRM;
     private int selectedPosition = -1;
     private boolean[] checkedItems;
+    private boolean textSelectable;
     private View customView;
 
     // 回调监听器
@@ -75,6 +76,10 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
 
     public void setText(String text) {
         this.text = text;
+    }
+
+    public void setTextSelectable(boolean textSelectable) {
+        this.textSelectable = textSelectable;
     }
 
     public void setTitle(String text) {
@@ -194,6 +199,12 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
         if (!StringUtils.isEmpty(text)) {
             infoText.setText(text);
             infoText.setVisibility(View.VISIBLE);
+        }
+        if (textSelectable) {
+            DisplayMetrics metrics = getContext().getResources().getDisplayMetrics();
+            infoText.setTextIsSelectable(true);
+            infoText.setMaxHeight((int) (metrics.heightPixels * 0.6));
+            infoText.setVerticalScrollBarEnabled(true);
         }
 
         // 显示按钮区域

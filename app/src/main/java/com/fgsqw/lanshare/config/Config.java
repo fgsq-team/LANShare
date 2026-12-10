@@ -31,7 +31,7 @@ public class Config {
     // UDP端口
     public static int UDP_PORT = 4573;
     // 隐私协议版本
-    public static final int PRIVACY_VERSION = 1;
+    public static final int PRIVACY_VERSION = 2;
     // 接受文件服务端口号
     public static int FILE_SERVER_PORT = 5856;
     // 局域网设备扫描时间间隔
