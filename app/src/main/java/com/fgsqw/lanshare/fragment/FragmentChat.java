@@ -578,6 +578,20 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
             } else if (item.getItemId() == R.id.menu_copy) {
                 // 复制文本
                 mUtil.copyString(messageContent.getContent(), getContext());
+            } else if (item.getItemId() == R.id.menu_free_copy) {
+                InfoDialog dialog = new InfoDialog(Objects.requireNonNull(getContext()), R.style.AlertDialogTheme);
+                dialog.setTitle(getString(R.string.free_copy_text));
+                dialog.setText(messageContent.getContent());
+                dialog.setTextSelectable(true);
+                dialog.setLeftButtonText(getString(R.string.cancel));
+                dialog.setRightButtonText(getString(R.string.copy));
+                dialog.setOnClickListener(agree -> {
+                    if (agree) {
+                        mUtil.copyString(messageContent.getContent(), getContext());
+                        T.s(R.string.copied_to_clipboard);
+                    }
+                });
+                dialog.show();
             } else if (item.getItemId() == R.id.menu_send) {
                 if (messageContent.getStatus() != MessageContent.SUCCESS && messageContent.isLeft()) {
                     T.s((R.string.file_transfer_unfinished));

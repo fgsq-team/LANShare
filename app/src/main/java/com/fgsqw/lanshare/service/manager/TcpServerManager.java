@@ -31,6 +31,8 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -64,6 +66,18 @@ public class TcpServerManager {
 
     /** TCP 服务器 Socket */
     private ServerSocket fileReceive;
+
+    /**
+     * 每个连接独立线程。
+     * 网页的 WebSocket 会一直占住所在线程，keep-alive 连接也要占用到超时，
+     * 不能再和 App 内部任务共用 ThreadUtils 的固定 20 线程池，否则连接一多就把池占满，
+     * 新设备访问网页会一直挂起。
+     */
+    private static final ExecutorService CLIENT_EXECUTOR = Executors.newCachedThreadPool(task -> {
+        Thread thread = new Thread(task, "net-client");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     /** 运行状态标志 */
     private boolean running = true;
@@ -108,7 +122,7 @@ public class TcpServerManager {
                     }
                     continue;
                 }
-                ThreadUtils.runThread(() -> {
+                CLIENT_EXECUTOR.execute(() -> {
                     try {
                         byte[] magicBytes = new byte[4];
                         InputStream is = client.getInputStream();

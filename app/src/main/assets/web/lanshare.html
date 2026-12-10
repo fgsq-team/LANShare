@@ -142,6 +142,69 @@
                         </div>
                     </div>
                 </div>
+                <!-- 网页投屏 -->
+                <div class="screen-content" style="display:none">
+                    <div class="card stream-card">
+                        <div class="stream-header">
+                            <div class="stream-heading">
+                                <h4>网页投屏</h4>
+                                <span class="stream-status" id="screenStatus">未开始</span>
+                            </div>
+                            <div class="stream-actions">
+                                <button class="btn btn-success" id="screenStartBtn" onclick="startScreenCast()">开始投屏</button>
+                                <button class="btn btn-default" id="screenStopBtn" onclick="stopScreenCast()">停止投屏</button>
+                                <button class="btn btn-default" id="screenAudioBtn" onclick="toggleScreenAudio()">声音：关</button>
+                            </div>
+                        </div>
+                        <div class="stream-tip">点击「开始投屏」后，需要在设备上允许录屏授权；声音默认关闭，投屏中可随时开关（安卓设备需 10 及以上）。出画面后点击画面即可全屏观看，再点一下或按 Esc 退出。</div>
+                        <div class="stream-wrap">
+                            <div class="stream-stage" id="screenStage">
+                                <video id="screenVideo" class="stream-video" autoplay muted playsinline webkit-playsinline></video>
+                                <button class="stream-fs-btn" type="button" title="全屏" aria-label="全屏">
+                                    <svg class="fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/><path d="M15 20h5v-5"/></svg>
+                                    <svg class="fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h5V4"/><path d="M20 9h-5V4"/><path d="M4 15h5v5"/><path d="M20 15h-5v5"/></svg>
+                                </button>
+                                <div class="stream-placeholder">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4.5" width="20" height="12.5" rx="2"/><line x1="8" y1="20.5" x2="16" y2="20.5"/><line x1="12" y1="17" x2="12" y2="20.5"/></svg>
+                                    <p class="stream-empty-title">暂无画面</p>
+                                    <p class="stream-empty-sub">开始投屏后，在设备上同意录屏即可在此观看</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 远程相机 -->
+                <div class="camera-content" style="display:none">
+                    <div class="card stream-card">
+                        <div class="stream-header">
+                            <div class="stream-heading">
+                                <h4>远程相机</h4>
+                                <span class="stream-status" id="cameraStatus">未开始</span>
+                            </div>
+                            <div class="stream-actions">
+                                <button class="btn btn-success" id="cameraStartBtn" onclick="startCameraCast()">启动相机</button>
+                                <button class="btn btn-default" id="cameraStopBtn" onclick="stopCameraCast()">关闭相机</button>
+                                <button class="btn btn-default" id="cameraSwitchBtn" onclick="switchCameraFacing()">切换摄像头</button>
+                            </div>
+                        </div>
+                        <div class="stream-tip">点击「启动相机」后，需要在设备上允许相机权限；观看过程中可随时切换摄像头。出画面后点击画面即可全屏观看，再点一下或按 Esc 退出。</div>
+                        <div class="stream-wrap">
+                            <div class="stream-stage" id="cameraStage">
+                                <video id="cameraVideo" class="stream-video" autoplay muted playsinline webkit-playsinline></video>
+                                <button class="stream-fs-btn" type="button" title="全屏" aria-label="全屏">
+                                    <svg class="fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/><path d="M15 20h5v-5"/></svg>
+                                    <svg class="fs-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h5V4"/><path d="M20 9h-5V4"/><path d="M4 15h5v5"/><path d="M20 15h-5v5"/></svg>
+                                </button>
+                                <div class="stream-placeholder">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-2.5h6L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                                    <p class="stream-empty-title">暂无画面</p>
+                                    <p class="stream-empty-sub">启动相机后，在设备上允许相机权限即可在此观看</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </main>
     </div>
@@ -155,7 +218,7 @@
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
                 <h4 class="modal-title" id="myModalLabel">提示</h4>
             </div>
-            <div class="modal-body">没有访问权限，请在手机上同意之后刷新页面</div>
+            <div class="modal-body">没有访问权限，请在设备上同意之后刷新页面</div>
         </div>
     </div>
 </div>
@@ -236,6 +299,9 @@
 <script type="text/javascript" src="js/lightyear.min.js"></script>
 <script type="text/javascript" src="js/WSCmd.js"></script>
 <script type="text/javascript" src="js/lanshareChat.js"></script>
+<script type="text/javascript" src="js/lanshareStream.js"></script>
+<script type="text/javascript" src="js/lanshareScreen.js"></script>
+<script type="text/javascript" src="js/lanshareCamera.js"></script>
 <script type="text/javascript" src="js/lanshare.js"></script>
 </body>
 </html>

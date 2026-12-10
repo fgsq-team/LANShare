@@ -1,0 +1,966 @@
+// ============================================================
+// 实时流播放器：独立 WebSocket + MediaSource(fMP4) 播放 H.264
+// 投屏和远程相机共用，差异全部通过 createStreamPlayer 的参数传入
+// 投屏可选附带 AAC 音频：音频走独立的 <audio> + MediaSource，
+// Chrome 不允许在播放中的 MediaSource 上动态追加 SourceBuffer（QuotaExceededError）
+// 两条时间轴都以首帧视频 PTS 为基准，播放时按进度做漂移校正
+// ============================================================
+
+// 实时流延迟控制：正常靠变速悄悄追上，只有积压过多才跳转
+var LIVE_TARGET = 0.3;
+var LIVE_SOFT_BEHIND = 0.6;
+var LIVE_MAX_RATE = 1.5;
+var SCREEN_SEEK_THRESHOLD = 2.5;
+var SCREEN_SEEK_COOLDOWN = 2000;
+var AUDIO_MIME = 'audio/mp4; codecs="mp4a.40.2"';
+
+function createStreamPlayer(cfg) {
+    var ws = null;
+    var pendingStart = false;
+    var mediaSource = null;
+    var sourceBuffer = null;
+    var appendQueue = [];
+    var mime = null;
+    var session = -1;
+    var playPending = false;
+    var lastSeek = 0;
+    var streamWidth = 0;
+    var streamHeight = 0;
+    var rotate = 0;
+
+    // 全屏状态：null | 'native'（浏览器原生全屏）| 'pseudo'（贴视口的伪全屏）| 'ios'（手机原生播放器）
+    var fsMode = null;
+    var liveNow = false;
+    var lastToggle = 0;
+    var fsIdleTimer = null;
+
+    var hasAudio = !!cfg.audioCmd;
+    var audioPipe = null;   // { el, ms, url, sb, queue, initPending, initDone, started }
+    var audioUnsupported = false;
+    var audioSyncTimer = null;
+    var audioActive = false;
+    var audioRequested = false;
+    // 用户确认关闭后，丢掉在途的音频分片，避免关掉后短暂又冒出声音；
+    // 初始为 false，这样刷新页面后能接上服务端仍在推送的音频
+    var audioClosed = false;
+
+    function el(id) {
+        return document.getElementById(id);
+    }
+
+    function setStatus(text) {
+        var node = el(cfg.statusId);
+        if (!node) {
+            return;
+        }
+        node.textContent = text;
+        // 状态胶囊：投屏中/失败/连接中 用不同颜色区分
+        var state = '';
+        if (cfg.streamingText && text.indexOf(cfg.streamingText) === 0) {
+            state = 'is-live';
+        } else if (text.indexOf('失败') === 0) {
+            state = 'is-error';
+        } else if (text === cfg.startingText || text === cfg.connectingText) {
+            state = 'is-pending';
+        }
+        node.className = 'stream-status' + (state ? ' ' + state : '');
+    }
+
+    // 有画面后把舞台切成黑色（隐藏空状态占位），停止/断开后恢复
+    function markLive(on) {
+        var stage = el(cfg.stageId);
+        if (!stage) {
+            return;
+        }
+        stage.classList.toggle('is-live', !!on);
+        if (!on && !fsMode) {
+            // 清掉上一路流的尺寸，回到 CSS 的空闲占位大小（全屏时留着，别把舞台缩回去）
+            stage.style.width = '';
+            stage.style.height = '';
+        }
+    }
+
+    // 播放器尺寸由 JS 统一计算：按旋转后的显示比例适配可用宽高，再把视频元素转正
+    function applyLayout() {
+        var stage = el(cfg.stageId);
+        var video = el(cfg.videoId);
+        var wrap = stage && stage.parentElement;
+        if (!stage || !video || !wrap) {
+            return;
+        }
+        var availW;
+        var maxH;
+        if (fsMode) {
+            // 全屏时可用区域是整个屏幕，舞台本身铺满，视频在里面对齐居中
+            availW = window.innerWidth;
+            maxH = window.innerHeight;
+        } else {
+            availW = wrap.clientWidth;
+            if (!availW) {
+                return;
+            }
+            maxH = Math.round(window.innerHeight * (window.innerWidth < 640 ? 0.6 : 0.7));
+        }
+        var rawW = streamWidth || 1280;
+        var rawH = streamHeight || 720;
+        var quarterTurn = rotate === 90 || rotate === 270;
+        var ratio = quarterTurn ? rawH / rawW : rawW / rawH;
+        var dispW = Math.max(2, Math.round(Math.min(availW, maxH * ratio)));
+        var dispH = Math.max(2, Math.round(dispW / ratio));
+        if (fsMode) {
+            stage.style.width = '100%';
+            stage.style.height = '100%';
+        } else {
+            stage.style.width = dispW + 'px';
+            stage.style.height = dispH + 'px';
+        }
+        if (quarterTurn) {
+            video.style.position = 'absolute';
+            video.style.left = '50%';
+            video.style.top = '50%';
+            video.style.width = dispH + 'px';
+            video.style.height = dispW + 'px';
+            video.style.transform = 'translate(-50%, -50%) rotate(' + rotate + 'deg)';
+        } else {
+            video.style.position = 'static';
+            video.style.left = '';
+            video.style.top = '';
+            video.style.width = '100%';
+            video.style.height = '100%';
+            video.style.transform = 'none';
+        }
+    }
+
+    // ==================== 全屏 ====================
+    // 出画面后点一下画面就进全屏：优先浏览器原生全屏，不支持时退化成贴满视口的伪全屏，
+    // iPhone 的 Safari 只能让 <video> 自己进系统播放器，单独走一条路
+
+    function stageNode() {
+        return el(cfg.stageId);
+    }
+
+    function fsElement() {
+        return document.fullscreenElement || document.webkitFullscreenElement
+            || document.msFullscreenElement || null;
+    }
+
+    function fsButton() {
+        var stage = stageNode();
+        return stage ? stage.querySelector('.stream-fs-btn') : null;
+    }
+
+    function syncFullscreenUi() {
+        var stage = stageNode();
+        if (stage) {
+            stage.classList.toggle('is-fullscreen', !!fsMode);
+            // 伪全屏靠这个类把它从文档流里抬出来贴满视口
+            stage.classList.toggle('is-pseudo-fullscreen', fsMode === 'pseudo');
+        }
+        var btn = fsButton();
+        if (btn) {
+            var label = fsMode ? '退出全屏' : '全屏';
+            btn.setAttribute('title', label);
+            btn.setAttribute('aria-label', label);
+        }
+        // 伪全屏是页面内的浮层，得锁住后面的滚动
+        document.body.classList.toggle('stream-fs-open', fsMode === 'pseudo');
+        armFsIdle();
+    }
+
+    // 全屏里别让按钮一直糊在画面上：停手 3 秒淡出，动一下就回来
+    function armFsIdle() {
+        var btn = fsButton();
+        if (btn) {
+            btn.classList.remove('is-idle');
+        }
+        if (fsIdleTimer) {
+            clearTimeout(fsIdleTimer);
+            fsIdleTimer = null;
+        }
+        if (!fsMode || !btn) {
+            return;
+        }
+        fsIdleTimer = setTimeout(function () {
+            if (fsMode) {
+                btn.classList.add('is-idle');
+            }
+        }, 3000);
+    }
+
+    function startPseudoFullscreen() {
+        var stage = stageNode();
+        if (!stage) {
+            return;
+        }
+        fsMode = 'pseudo';
+        syncFullscreenUi();
+        relayoutSoon();
+    }
+
+    // 进退全屏会改变页面有没有滚动条，浏览器要重新排一次版才能量到真实可用宽度
+    function relayoutSoon() {
+        applyLayout();
+        var again = function () {
+            applyLayout();
+        };
+        if (window.requestAnimationFrame) {
+            window.requestAnimationFrame(again);
+        } else {
+            setTimeout(again, 16);
+        }
+    }
+
+    function enterFullscreen() {
+        var stage = stageNode();
+        if (!stage || fsMode || !liveNow) {
+            return;
+        }
+        var request = stage.requestFullscreen || stage.webkitRequestFullscreen
+            || stage.msRequestFullscreen;
+        if (request) {
+            try {
+                var result = request.call(stage);
+                if (result && result.then) {
+                    result.then(function () {
+                        // 个别浏览器 resolve 了却不发 fullscreenchange，这里补一次
+                        if (!fsMode && fsElement() === stage) {
+                            fsMode = 'native';
+                            applyLayout();
+                            syncFullscreenUi();
+                        }
+                    }, function () {
+                        startPseudoFullscreen();
+                    });
+                }
+                return;
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        var video = el(cfg.videoId);
+        if (video && video.webkitEnterFullscreen) {
+            try {
+                video.webkitEnterFullscreen();
+                fsMode = 'ios';
+                syncFullscreenUi();
+                return;
+            } catch (e) {
+                console.error(e);
+            }
+        }
+        startPseudoFullscreen();
+    }
+
+    function exitFullscreen() {
+        if (fsMode === 'ios') {
+            fsMode = null;
+            var video = el(cfg.videoId);
+            if (video && video.webkitExitFullscreen) {
+                try {
+                    video.webkitExitFullscreen();
+                } catch (e) {
+                    console.error(e);
+                }
+            }
+            syncFullscreenUi();
+            return;
+        }
+        if (fsMode === 'pseudo') {
+            fsMode = null;
+            syncFullscreenUi();
+            relayoutSoon();
+            return;
+        }
+        if (fsMode === 'native') {
+            // 真正退出交给 fullscreenchange 收尾，免得状态和浏览器对不上
+            var leave = document.exitFullscreen || document.webkitExitFullscreen
+                || document.msExitFullscreen;
+            if (!leave) {
+                return;
+            }
+            try {
+                var result = leave.call(document);
+                if (result && result.catch) {
+                    result.catch(function (e) {
+                        console.error(e);
+                    });
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        }
+    }
+
+    // 用时间戳挡一下双击：双击的第二下会被当成“退出全屏”
+    function toggleFullscreen() {
+        var now = Date.now();
+        if (now - lastToggle < 400) {
+            return;
+        }
+        lastToggle = now;
+        if (fsMode) {
+            exitFullscreen();
+        } else {
+            enterFullscreen();
+        }
+    }
+
+    function onFullscreenChange() {
+        var stage = stageNode();
+        if (stage && fsElement() === stage) {
+            fsMode = 'native';
+        } else if (fsMode === 'native') {
+            fsMode = null;
+        }
+        syncFullscreenUi();
+        relayoutSoon();
+    }
+
+    // 有没有画面；没有画面时不允许进全屏，也不会残留全屏浮层
+    function setLive(on) {
+        on = !!on;
+        if (liveNow === on) {
+            return;
+        }
+        liveNow = on;
+        if (!on && fsMode) {
+            exitFullscreen();
+        }
+        syncFullscreenUi();
+    }
+
+    function sendJson(object) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+            return false;
+        }
+        ws.send(JSON.stringify(object));
+        return true;
+    }
+
+    function send(cmd) {
+        if (cmd) {
+            sendJson({cmd: cmd});
+        }
+    }
+
+    function start() {
+        if (!window.MediaSource) {
+            setStatus('当前浏览器不支持 Media Source Extensions');
+            return;
+        }
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            send(cfg.startCmd);
+            return;
+        }
+        if (ws && ws.readyState === WebSocket.CONNECTING) {
+            pendingStart = true;
+            return;
+        }
+        var protocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+        var socket = new WebSocket(protocol + window.location.host + cfg.path
+            + '?token=' + localStorage.getItem('token'));
+        ws = socket;
+        socket.binaryType = 'arraybuffer';
+        pendingStart = true;
+        setStatus(cfg.connectingText);
+        socket.onopen = function () {
+            if (pendingStart) {
+                pendingStart = false;
+                send(cfg.startCmd);
+            }
+        };
+        socket.onmessage = function (event) {
+            if (typeof event.data === 'string') {
+                handleMessage(JSON.parse(event.data));
+            } else {
+                handleBinary(new Uint8Array(event.data));
+            }
+        };
+        socket.onclose = function () {
+            if (ws !== socket) {
+                return;
+            }
+            ws = null;
+            mime = null;
+            setLive(false);
+            resetAudioState();
+            resetPlayer();
+            setStatus(cfg.disconnectedText);
+        };
+        socket.onerror = function () {
+            setStatus('连接失败');
+        };
+    }
+
+    function stop() {
+        if (!ws) {
+            return;
+        }
+        try {
+            send(cfg.stopCmd);
+            ws.close();
+        } catch (e) {
+            console.error(e);
+        }
+        ws = null;
+        pendingStart = false;
+        mime = null;
+        setLive(false);
+        resetAudioState();
+        resetPlayer();
+        setStatus(cfg.idleText);
+    }
+
+    function handleMessage(data) {
+        if (data.cmd !== cfg.statusCmd) {
+            return;
+        }
+        if (typeof data.front === 'boolean' && cfg.onFacing) {
+            cfg.onFacing(data.front);
+        }
+        // 以服务端状态为准：服务端收不到/给不了声音时会回 audio=false，这里用来纠正开关
+        if (hasAudio && typeof data.audio === 'boolean') {
+            syncAudio(data.audio);
+        }
+        switch (data.status) {
+            case 'starting':
+                setStatus(cfg.startingText);
+                break;
+            case 'streaming':
+                streamWidth = data.width || streamWidth;
+                streamHeight = data.height || streamHeight;
+                rotate = typeof data.rotate === 'number' ? data.rotate : 0;
+                setLive(true);
+                applyLayout();
+                // 新的 session 代表编码参数变了，必须重建 MediaSource
+                if (data.mime !== mime || data.session !== session || !mediaSource) {
+                    mime = data.mime;
+                    session = data.session;
+                    resetPlayer();
+                }
+                setStatus(cfg.streamingText + ' ' + data.width + 'x' + data.height);
+                break;
+            case 'stopped':
+                mime = null;
+                setLive(false);
+                resetPlayer();
+                setStatus(cfg.stoppedText);
+                break;
+            case 'error':
+                mime = null;
+                setLive(false);
+                resetPlayer();
+                setStatus('失败：' + (data.message || '未知错误'));
+                break;
+            default:
+                setLive(false);
+                setStatus(cfg.idleText);
+        }
+    }
+
+    function handleBinary(bytes) {
+        if (bytes.length < 2) {
+            return;
+        }
+        // 首字节是片段类型：1=视频 init，2=视频片段，3=音频 init，4=音频片段
+        var type = bytes[0];
+        if (type === 1 || type === 2) {
+            appendBuffer(bytes.subarray(1));
+        } else if (hasAudio && type === 3) {
+            onAudioInit(bytes.subarray(1));
+        } else if (hasAudio && type === 4) {
+            onAudioFragment(bytes.subarray(1));
+        }
+    }
+
+    function appendBuffer(bytes) {
+        markLive(true);
+        if (appendQueue.length > 200) {
+            appendQueue = [];
+        }
+        appendQueue.push(bytes);
+        pump();
+    }
+
+    // 视频 SourceBuffer 的串行泵：同一时刻最多一个 append 在进行
+    function pump() {
+        var media = mediaSource;
+        if (!media || media.readyState !== 'open') {
+            return;
+        }
+        if (sourceBuffer && sourceBuffer.updating) {
+            return;
+        }
+        if (sourceBuffer && appendQueue.length > 0) {
+            try {
+                sourceBuffer.appendBuffer(appendQueue.shift());
+            } catch (e) {
+                console.error(e);
+            }
+        }
+    }
+
+    // ==================== 音频通道（独立 <audio> + MediaSource） ====================
+
+    function ensureAudioPipe() {
+        if (audioPipe) {
+            return audioPipe;
+        }
+        if (audioUnsupported) {
+            return null;
+        }
+        if (!MediaSource.isTypeSupported(AUDIO_MIME)) {
+            audioUnsupported = true;
+            setStatus('当前浏览器不支持 AAC 声音解码');
+            return null;
+        }
+        var pipe = {
+            el: document.createElement('audio'),
+            ms: new MediaSource(),
+            url: null,
+            sb: null,
+            queue: [],
+            initPending: null,
+            initDone: false,
+            started: false
+        };
+        pipe.url = URL.createObjectURL(pipe.ms);
+        pipe.el.autoplay = true;
+        pipe.el.style.display = 'none';
+        document.body.appendChild(pipe.el);
+        pipe.el.src = pipe.url;
+        pipe.ms.addEventListener('sourceopen', function () {
+            if (audioPipe !== pipe) {
+                return;
+            }
+            try {
+                var sb = pipe.ms.addSourceBuffer(AUDIO_MIME);
+                sb.mode = 'segments';
+                sb.addEventListener('updateend', audioPump);
+                pipe.sb = sb;
+            } catch (e) {
+                console.error(e);
+            }
+            audioPump();
+        });
+        audioPipe = pipe;
+        return pipe;
+    }
+
+    function onAudioInit(init) {
+        if (audioClosed) {
+            return;
+        }
+        var pipe = ensureAudioPipe();
+        if (!pipe) {
+            return;
+        }
+        pipe.queue = [];
+        // 首次必须追加 init；重新打开声音时编码参数不变，旧 moov 仍然有效，跳过即可
+        if (!pipe.initDone) {
+            pipe.initPending = init;
+        }
+        audioPump();
+    }
+
+    function onAudioFragment(fragment) {
+        if (audioClosed) {
+            return;
+        }
+        var pipe = ensureAudioPipe();
+        if (!pipe) {
+            return;
+        }
+        if (pipe.queue.length > 200) {
+            pipe.queue = [];
+        }
+        pipe.queue.push(fragment);
+        audioPump();
+    }
+
+    function audioPump() {
+        var pipe = audioPipe;
+        if (!pipe || !pipe.sb || pipe.sb.updating) {
+            return;
+        }
+        try {
+            if (pipe.initPending) {
+                var init = pipe.initPending;
+                pipe.initPending = null;
+                pipe.initDone = true;
+                pipe.sb.appendBuffer(init);
+                return;
+            }
+            if (pipe.queue.length > 0) {
+                pipe.sb.appendBuffer(pipe.queue.shift());
+                return;
+            }
+        } catch (e) {
+            console.error(e);
+        }
+        startAudioPlayback();
+    }
+
+    function startAudioPlayback() {
+        var pipe = audioPipe;
+        var video = el(cfg.videoId);
+        if (!pipe || !video || !audioActive || pipe.started || !pipe.initDone) {
+            return;
+        }
+        if (!pipe.el.buffered.length) {
+            return;
+        }
+        pipe.started = true;
+        syncAudioClock(true);
+        requestAudioPlay();
+        if (!audioSyncTimer) {
+            audioSyncTimer = setInterval(syncAudioClock, 500);
+        }
+    }
+
+    function requestAudioPlay() {
+        var pipe = audioPipe;
+        if (!pipe) {
+            return;
+        }
+        try {
+            var promise = pipe.el.play();
+            if (promise && promise.catch) {
+                promise.catch(function (e) {
+                    console.error(e);
+                });
+            }
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
+    // 音频落后视频就稍微加速、超前就减速；偏差过大才直接 seek
+    function syncAudioClock(force) {
+        var pipe = audioPipe;
+        var video = el(cfg.videoId);
+        if (!pipe || !video) {
+            return;
+        }
+        var audio = pipe.el;
+        if (!audio.buffered.length) {
+            return;
+        }
+        var bufferStart = audio.buffered.start(0);
+        var bufferEnd = audio.buffered.end(audio.buffered.length - 1);
+        var target = Math.max(bufferStart, Math.min(video.currentTime, bufferEnd));
+        if (force || Math.abs(video.currentTime - audio.currentTime) > 0.35) {
+            if (Math.abs(audio.currentTime - target) > 0.05) {
+                try {
+                    audio.currentTime = target;
+                } catch (e) {
+                    console.error(e);
+                }
+            }
+        } else {
+            var drift = video.currentTime - audio.currentTime;
+            var base = video.playbackRate || 1;
+            var corr = drift > 0.06 ? 0.08 : drift < -0.06 ? -0.08 : 0;
+            var rate = Math.min(1.6, Math.max(0.6, base * (1 + corr)));
+            if (audio.playbackRate !== rate) {
+                audio.playbackRate = rate;
+            }
+        }
+        if (audio.paused && !audio.ended) {
+            requestAudioPlay();
+        }
+    }
+
+    function dropAudio() {
+        var pipe = audioPipe;
+        audioPipe = null;
+        if (audioSyncTimer) {
+            clearInterval(audioSyncTimer);
+            audioSyncTimer = null;
+        }
+        if (!pipe) {
+            return;
+        }
+        try {
+            pipe.el.pause();
+        } catch (e) {
+            console.error(e);
+        }
+        try {
+            if (pipe.ms.readyState === 'open' && pipe.sb) {
+                pipe.ms.removeSourceBuffer(pipe.sb);
+            }
+        } catch (e) {
+            console.error(e);
+        }
+        try {
+            pipe.el.removeAttribute('src');
+            pipe.el.load();
+        } catch (e) {
+            console.error(e);
+        }
+        if (pipe.el.parentNode) {
+            pipe.el.parentNode.removeChild(pipe.el);
+        }
+        if (pipe.url) {
+            URL.revokeObjectURL(pipe.url);
+        }
+    }
+
+    function onBufferUpdateEnd() {
+        pump();
+        var video = el(cfg.videoId);
+        if (video) {
+            keepPlaying(video);
+        }
+    }
+
+    function syncAudio(on) {
+        audioActive = on;
+        audioRequested = on;
+        audioClosed = !on;
+        var video = el(cfg.videoId);
+        if (video) {
+            // 视频轨永远静音：声音全部走独立音频通道，也避免视频被当成“有声播放”拦截
+            video.muted = true;
+        }
+        if (!on) {
+            dropAudio();
+        } else {
+            startAudioPlayback();
+        }
+        notifyAudio();
+    }
+
+    function resetAudioState() {
+        audioActive = false;
+        audioRequested = false;
+        audioClosed = true;
+        dropAudio();
+        var video = el(cfg.videoId);
+        if (video) {
+            video.muted = true;
+        }
+        notifyAudio();
+    }
+
+    function notifyAudio() {
+        if (cfg.onAudioState) {
+            cfg.onAudioState(audioActive, audioRequested);
+        }
+    }
+
+    function setAudio(on) {
+        if (!hasAudio) {
+            return;
+        }
+        audioClosed = !on;
+        if (on) {
+            // 在用户点击的同一手势里创建并尝试播放音频通道，满足浏览器带声音自动播放策略
+            if (ensureAudioPipe()) {
+                requestAudioPlay();
+            }
+        }
+        audioRequested = !!on;
+        if (on) {
+            notifyAudio();
+        }
+        if (!sendJson({cmd: cfg.audioCmd, on: !!on})) {
+            audioRequested = audioActive;
+            notifyAudio();
+            return;
+        }
+        if (!on) {
+            audioActive = false;
+            dropAudio();
+            notifyAudio();
+        }
+    }
+
+    function toggleAudio() {
+        setAudio(!(audioRequested || audioActive));
+    }
+
+    function resetPlayer() {
+        markLive(false);
+        appendQueue = [];
+        sourceBuffer = null;
+        playPending = false;
+        lastSeek = 0;
+        dropAudio();
+        if (mediaSource) {
+            // MediaSource 上并没有 close()（那是早期非标准实现），旧代码每次停止都会抛
+            // TypeError 刷一行红字。真正把播放器解开的是下面的 removeAttribute + load()，
+            // 这里只要把流正常结束掉。
+            try {
+                if (mediaSource.readyState === 'open') {
+                    mediaSource.endOfStream();
+                }
+            } catch (e) {
+                console.warn('结束 MediaSource 失败：', e);
+            }
+            mediaSource = null;
+        }
+        var video = el(cfg.videoId);
+        if (!video) {
+            return;
+        }
+        video.removeAttribute('src');
+        video.load();
+        video.muted = true;
+        if (!mime) {
+            return;
+        }
+        if (!MediaSource.isTypeSupported(mime)) {
+            setStatus('当前浏览器不支持该 H.264 编码');
+            mime = null;
+            return;
+        }
+        var source = new MediaSource();
+        mediaSource = source;
+        video.src = URL.createObjectURL(source);
+        source.addEventListener('sourceopen', function () {
+            if (mediaSource !== source) {
+                return;
+            }
+            try {
+                var buffer = source.addSourceBuffer(mime);
+                buffer.mode = 'segments';
+                buffer.addEventListener('updateend', onBufferUpdateEnd);
+                sourceBuffer = buffer;
+            } catch (e) {
+                setStatus('初始化播放器失败：' + e.message);
+                return;
+            }
+            pump();
+        });
+    }
+
+    function keepPlaying(video) {
+        if (!sourceBuffer) {
+            return;
+        }
+        var bufferedEnd = -1;
+        if (video.buffered.length > 0) {
+            bufferedEnd = video.buffered.end(video.buffered.length - 1);
+        }
+        // 播放到缓冲末尾时浏览器会进入 ended/paused，跳到最新位置继续
+        if ((video.paused || video.ended) && !playPending) {
+            if (video.ended && bufferedEnd > 0) {
+                video.currentTime = Math.max(0, bufferedEnd - LIVE_TARGET);
+            }
+            requestPlay(video);
+        }
+        if (bufferedEnd <= 0 || video.paused || video.ended) {
+            return;
+        }
+        var behind = bufferedEnd - video.currentTime;
+        // 落后越多播得越快，回到目标延迟就恢复原速，比频繁 seek 平滑得多
+        var rate = behind <= LIVE_SOFT_BEHIND ? 1 : Math.min(LIVE_MAX_RATE, 1 + (behind - LIVE_SOFT_BEHIND) / 2);
+        var now = Date.now();
+        if (behind > SCREEN_SEEK_THRESHOLD && now - lastSeek > SCREEN_SEEK_COOLDOWN) {
+            // 变速也追不上（比如断线后积压）才跳转，加冷却避免进度条反复闪
+            lastSeek = now;
+            rate = 1;
+            video.currentTime = Math.max(0, bufferedEnd - LIVE_TARGET);
+        }
+        if (video.playbackRate !== rate) {
+            video.playbackRate = rate;
+        }
+    }
+
+    function requestPlay(video) {
+        playPending = true;
+        var promise = video.play();
+        if (promise && promise.then) {
+            promise.then(function () {
+                playPending = false;
+            }, function () {
+                playPending = false;
+            });
+        } else {
+            playPending = false;
+        }
+    }
+
+    // 浏览器（尤其是手机切后台）可能自动暂停，恢复可见后继续播放
+    (function () {
+        var video = el(cfg.videoId);
+        if (!video) {
+            return;
+        }
+        video.addEventListener('pause', function () {
+            if (sourceBuffer) {
+                setTimeout(function () {
+                    keepPlaying(video);
+                }, 300);
+            }
+        });
+    })();
+
+    // 全屏交互：点画面切换全屏，角落按钮同理；Esc 关掉伪全屏
+    (function () {
+        var stage = stageNode();
+        if (!stage) {
+            return;
+        }
+        var btn = fsButton();
+        if (btn) {
+            btn.addEventListener('click', function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                toggleFullscreen();
+            });
+        }
+        stage.addEventListener('mousemove', armFsIdle);
+        stage.addEventListener('touchstart', armFsIdle, { passive: true });
+        stage.addEventListener('click', function () {
+            // 还没画面时不响应，避免点了没反应又黑屏
+            if (!liveNow) {
+                return;
+            }
+            toggleFullscreen();
+        });
+        document.addEventListener('fullscreenchange', onFullscreenChange);
+        document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+        document.addEventListener('MSFullscreenChange', onFullscreenChange);
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && fsMode === 'pseudo') {
+                exitFullscreen();
+            }
+        });
+        var video = el(cfg.videoId);
+        if (video) {
+            // iPhone 走系统播放器时没有 fullscreenchange，用它自己的事件收尾
+            video.addEventListener('webkitendfullscreen', function () {
+                if (fsMode === 'ios') {
+                    fsMode = null;
+                    syncFullscreenUi();
+                    applyLayout();
+                }
+            });
+        }
+        syncFullscreenUi();
+    })();
+
+    window.addEventListener('resize', applyLayout);
+    applyLayout();
+    notifyAudio();
+
+    return {
+        start: start,
+        stop: stop,
+        applyLayout: applyLayout,
+        toggleAudio: toggleAudio,
+        toggleFullscreen: toggleFullscreen,
+        isFullscreen: function () {
+            return !!fsMode;
+        },
+        isAudioOn: function () {
+            return audioActive;
+        },
+        switchFacing: function () {
+            send(cfg.switchCmd);
+        }
+    };
+}

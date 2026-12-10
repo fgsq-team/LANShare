@@ -45,6 +45,7 @@ import com.fgsqw.lanshare.pojo.message.MessageUriContent;
 import com.fgsqw.lanshare.pojo.network.NetInfo;
 import com.fgsqw.lanshare.service.LANService;
 import com.fgsqw.lanshare.service.MusicService;
+import com.fgsqw.lanshare.stream.StreamManager;
 import com.fgsqw.lanshare.toast.T;
 import com.fgsqw.lanshare.utils.*;
 import com.google.android.material.button.MaterialButton;
@@ -96,6 +97,10 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
     private TextView bottomDeleteCancel;
     private TextView bottomDeleteSelectAll;
     private TextView bottomDeleteCount;
+    // 网页端投屏/相机访问提示条
+    private LinearLayout streamAlertBar;
+    private TextView streamAlertText;
+    private final StreamManager.Listener streamListener = (camera, status) -> runOnUiThread(this::refreshStreamAlert);
     private final List<BaseFragment> fragmentList = new ArrayList<>();
     private static BaseFragment currentFragment;
     // 文件
@@ -172,7 +177,49 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
 
     @Override
     protected void onDestroy() {
+        StreamManager.getScreen().removeListener(streamListener);
+        StreamManager.getCamera().removeListener(streamListener);
         super.onDestroy();
+    }
+
+    /**
+     * @author fgsq
+     * @comments 网页端正在投屏或看相机时，主界面顶部显示常驻提示条
+     * @date 2026/12/10 11:20
+     */
+    private void refreshStreamAlert() {
+        if (streamAlertBar == null) {
+            return;
+        }
+        boolean screen = StreamManager.getScreen().isCapturing();
+        boolean camera = StreamManager.getCamera().isCapturing();
+        int textRes;
+        if (screen && camera) {
+            textRes = R.string.stream_alert_both;
+        } else if (screen) {
+            textRes = R.string.stream_alert_screen;
+        } else if (camera) {
+            textRes = R.string.stream_alert_camera;
+        } else {
+            streamAlertBar.setVisibility(View.GONE);
+            return;
+        }
+        streamAlertText.setText(textRes);
+        streamAlertBar.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * @author fgsq
+     * @comments 停止所有网页投屏与远程相机
+     * @date 2026/12/10 11:20
+     */
+    private void stopAllStreams() {
+        if (StreamManager.getScreen().isCapturing()) {
+            StreamManager.getScreen().requestStop(this);
+        }
+        if (StreamManager.getCamera().isCapturing()) {
+            StreamManager.getCamera().requestStop(this);
+        }
     }
 
     @Override
@@ -329,6 +376,12 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         bottomDeleteCancel = bind(R.id.bottom_delete_cancel);
         bottomDeleteSelectAll = bind(R.id.bottom_delete_select_all);
         bottomDeleteCount = bind(R.id.bottom_delete_count);
+
+        streamAlertBar = bind(R.id.stream_alert_bar);
+        streamAlertText = bind(R.id.stream_alert_text);
+        bind(R.id.stream_alert_stop).setOnClickListener(v -> stopAllStreams());
+        StreamManager.getScreen().addListener(streamListener);
+        StreamManager.getCamera().addListener(streamListener);
 
         bottomRecord.requestFocus();
         mainToobar = bind(R.id.main_toolbar);
@@ -1153,6 +1206,9 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 break;
             case R.id.menu_drawing:
                 startActivity(new Intent(this, DrawingActivity.class));
+                break;
+            case R.id.menu_screen_cast:
+                ScreenCaptureActivity.start(this);
                 break;
 //            case R.id.menu_acquire_advanced_version:
 //                T.s("敬请期待。。。。");

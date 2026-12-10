@@ -44,6 +44,7 @@ import com.fgsqw.lanshare.pojo.message.MessageFolderContent;
 import com.fgsqw.lanshare.pojo.message.MessageMediaContent;
 import com.fgsqw.lanshare.pojo.message.MessageStreamContent;
 import com.fgsqw.lanshare.pojo.network.MediaResult;
+import com.fgsqw.lanshare.stream.StreamManager;
 import com.fgsqw.lanshare.service.LANService;
 import com.fgsqw.lanshare.toast.T;
 import com.fgsqw.lanshare.utils.*;
@@ -96,6 +97,8 @@ public class LHttpServer {
             "/apkfile/*",
             "/file/*",
             "/wss",
+            "/screen",
+            "/camera",
             "/imageload/*",
             "/uploadFile",
             "/chatUploadFile",
@@ -123,6 +126,12 @@ public class LHttpServer {
         JSONObject m5 = new JSONObject();
         m5.put("key", "draw"); m5.put("text", "远程绘图"); m5.put("icon", "nav-item-media-record");
         WEB_MENUS.add(m5);
+        JSONObject m6 = new JSONObject();
+        m6.put("key", "screen"); m6.put("text", "网页投屏"); m6.put("icon", "nav-item-media-record");
+        WEB_MENUS.add(m6);
+        JSONObject m7 = new JSONObject();
+        m7.put("key", "camera"); m7.put("text", "远程相机"); m7.put("icon", "nav-item-media-record");
+        WEB_MENUS.add(m7);
     }
 
     // ==================== 文件压缩 ====================
@@ -333,7 +342,10 @@ public class LHttpServer {
         httpServer = new HttpServer(ThreadUtils.EXECUTOR_SERVICE);
         // ==================== 鉴权过滤器 ====================
         httpServer.setRequestFilter((request, response, httpHandler) -> {
-            if (Config.WEB_OPEN) {
+            // 投屏和相机会泄露屏幕内容，无论是否开启免鉴权都必须校验已授权的Token
+            boolean sensitive = HttpServer.pathMatches("/screen", request.getRequestPath())
+                    || HttpServer.pathMatches("/camera", request.getRequestPath());
+            if (Config.WEB_OPEN && !sensitive) {
                 httpHandler.handle(request, response);
                 return;
             }
@@ -929,6 +941,79 @@ public class LHttpServer {
                 webSocketServers.remove(webSocketServer);
             }
 
+        });
+
+        // ==================== 网页投屏接口 ====================
+
+        // 独立的投屏WebSocket：只传输H.264 fMP4二进制流，与聊天用的/wss互不干扰
+        httpServer.addPath("/screen", (request, response) -> {
+            String headerValue = request.getHeaderValue("Sec-WebSocket-Key");
+            WebSocketServer webSocketServer = new WebSocketServer(headerValue, request.getSocket());
+            StreamManager streamManager = StreamManager.getScreen();
+            StreamManager.Client client = streamManager.addClient(webSocketServer);
+            try {
+                while (!webSocketServer.isClosed()) {
+                    String text = webSocketServer.readString();
+                    if (StringUtils.isEmpty(text)) {
+                        continue;
+                    }
+                    JSONObject jsonObject = JSON.parseObject(text);
+                    int cmd = jsonObject.getIntValue("cmd");
+                    if (cmd == WSCmd.SCREEN_START) {
+                        streamManager.requestStart(lanService);
+                    } else if (cmd == WSCmd.SCREEN_STOP) {
+                        streamManager.requestStop(lanService);
+                    } else if (cmd == WSCmd.SCREEN_AUDIO) {
+                        streamManager.requestAudio(lanService,
+                                jsonObject.getBooleanValue("on"));
+                    } else if (cmd == WSCmd.PING) {
+                        JSONObject pong = new JSONObject();
+                        pong.put("cmd", WSCmd.PONG);
+                        webSocketServer.sendString(pong.toJSONString());
+                    }
+                }
+            } catch (IOException e) {
+                e.printStackTrace();
+            } finally {
+                client.close();
+                IOUtil.closeIO(webSocketServer);
+            }
+        });
+
+        // ==================== 远程相机接口 ====================
+
+        // 独立的相机WebSocket：与投屏共用同一套H.264 fMP4推送逻辑
+        httpServer.addPath("/camera", (request, response) -> {
+            String headerValue = request.getHeaderValue("Sec-WebSocket-Key");
+            WebSocketServer webSocketServer = new WebSocketServer(headerValue, request.getSocket());
+            StreamManager streamManager = StreamManager.getCamera();
+            StreamManager.Client client = streamManager.addClient(webSocketServer);
+            try {
+                while (!webSocketServer.isClosed()) {
+                    String text = webSocketServer.readString();
+                    if (StringUtils.isEmpty(text)) {
+                        continue;
+                    }
+                    JSONObject jsonObject = JSON.parseObject(text);
+                    int cmd = jsonObject.getIntValue("cmd");
+                    if (cmd == WSCmd.CAMERA_START) {
+                        streamManager.requestStart(lanService);
+                    } else if (cmd == WSCmd.CAMERA_STOP) {
+                        streamManager.requestStop(lanService);
+                    } else if (cmd == WSCmd.CAMERA_SWITCH) {
+                        streamManager.requestSwitchCamera(lanService);
+                    } else if (cmd == WSCmd.PING) {
+                        JSONObject pong = new JSONObject();
+                        pong.put("cmd", WSCmd.PONG);
+                        webSocketServer.sendString(pong.toJSONString());
+                    }
+                }
+            } catch (IOException e) {
+                e.printStackTrace();
+            } finally {
+                client.close();
+                IOUtil.closeIO(webSocketServer);
+            }
         });
 
         // ==================== Web前端静态资源接口 ====================

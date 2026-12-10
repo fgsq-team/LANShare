@@ -25,6 +25,24 @@
     <string name="send_message_hint">Long press for clipboard</string>
     <string name="cancelled">Cancelled</string>
     <string name="copy_text">Copy Text</string>
+    <string name="copy">Copy</string>
+    <string name="free_copy_text">Select and Copy Text</string>
+
+    <string name="screen_cast">Web Screen Cast</string>
+    <string name="screen_cast_notification">The web page is viewing your screen. Tap to stop.</string>
+    <string name="screen_cast_started">Screen cast started, the web page is watching</string>
+    <string name="screen_cast_unsupported">Screen cast is not supported on this system</string>
+    <string name="screen_cast_denied">Screen capture permission denied</string>
+
+    <string name="camera_cast">Remote Camera</string>
+    <string name="camera_cast_notification">The web page is viewing your camera. Tap to stop.</string>
+    <string name="camera_cast_started">Remote camera started, the web page is watching</string>
+    <string name="camera_unsupported">Remote camera is not supported on this system</string>
+    <string name="camera_permission_denied">Camera permission denied</string>
+    <string name="stream_stop">Stop</string>
+    <string name="stream_alert_screen">The web page is viewing your screen</string>
+    <string name="stream_alert_camera">The web page is viewing your camera</string>
+    <string name="stream_alert_both">The web page is viewing your screen and camera</string>
 
     <string name="delete_message">Clear Messages</string>
     <string name="scan">Scan and input into the message box</string>

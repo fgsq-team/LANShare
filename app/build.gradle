@@ -1,13 +1,31 @@
 apply plugin: 'com.android.application'
 
+// 从项目根目录 keystore.properties 读取 release 签名信息
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
 def versionMajor = 1
 def versionMinor = 3
-def versionPatch = 2
+def versionPatch = 3
 def versionRevision = 1
-def versionDate = "261130"
+def versionDate = "261210"
 def versionBuild = 1
 
 android {
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
+        }
+    }
+
     compileSdkVersion rootProject.ext.compileSdkVersion
 
     defaultConfig {
@@ -16,7 +34,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // 固定前缀 1 + 日期 YYMMDD + 两位当天构建序号。
         versionCode 100000000 + versionDate.toInteger() * 100 + versionBuild
-        versionName "${versionMajor}.${versionMinor}.${versionPatch}.${versionRevision}_dev"
+        versionName "${versionMajor}.${versionMinor}.${versionPatch}_dev"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -34,6 +52,8 @@ android {
             jniDebuggable false
 
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+
+            signingConfig signingConfigs.release
         }
         /*  debug {
               minifyEnabled true

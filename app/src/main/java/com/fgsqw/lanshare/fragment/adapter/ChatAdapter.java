@@ -12,7 +12,9 @@ import androidx.appcompat.content.res.AppCompatResources;
 import androidx.core.widget.TextViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
+import android.view.GestureDetector;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -26,6 +28,8 @@ import com.fgsqw.lanshare.pojo.Device;
 import com.fgsqw.lanshare.pojo.message.*;
 import com.fgsqw.lanshare.utils.DateUtils;
 import com.fgsqw.lanshare.utils.FileUtil;
+import com.fgsqw.lanshare.utils.mUtil;
+import com.fgsqw.lanshare.toast.T;
 
 import java.util.List;
 
@@ -197,6 +201,23 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             GPSMsgHolder msgHolder = (GPSMsgHolder) absMsgHolder;
         }*/ else {
             MsgHolder msgHolder = (MsgHolder) absMsgHolder;
+            GestureDetector copyDetector = new GestureDetector(mContext, new GestureDetector.SimpleOnGestureListener() {
+                @Override
+                public boolean onDoubleTap(MotionEvent event) {
+                    mUtil.copyString(messageContent.getContent(), mContext);
+                    T.s(R.string.copied_to_clipboard);
+                    return true;
+                }
+            });
+            View.OnTouchListener copyTouchListener = (v, event) ->
+                    !checkMode && copyDetector.onTouchEvent(event);
+            msgHolder.message.setOnTouchListener(null);
+            msgHolder.content.setOnTouchListener(null);
+            if (messageContent.isTextSelection()) {
+                msgHolder.content.setOnTouchListener(copyTouchListener);
+            } else {
+                msgHolder.message.setOnTouchListener(copyTouchListener);
+            }
             if (msgHolder.checkBox != null) {
                 // checkbox 仅作为选中状态指示，点击由整条 item 统一处理，避免重复触发
                 msgHolder.checkBox.setClickable(false);
