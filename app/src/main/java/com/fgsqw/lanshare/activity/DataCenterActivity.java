@@ -193,11 +193,12 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         }
         boolean screen = StreamManager.getScreen().isCapturing();
         boolean camera = StreamManager.getCamera().isCapturing();
+        boolean control = StreamManager.getScreen().isControlEnabled();
         int textRes;
         if (screen && camera) {
-            textRes = R.string.stream_alert_both;
+            textRes = control ? R.string.stream_alert_both_control : R.string.stream_alert_both;
         } else if (screen) {
-            textRes = R.string.stream_alert_screen;
+            textRes = control ? R.string.stream_alert_screen_control : R.string.stream_alert_screen;
         } else if (camera) {
             textRes = R.string.stream_alert_camera;
         } else {

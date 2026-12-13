@@ -16,8 +16,11 @@ import java.util.List;
  */
 public final class H264StreamDrainer {
 
-    /** 屏幕静止时编码器可能好几秒才出一帧，超过这个间隔就重复上一帧，保证网页端缓冲不断流 */
-    private static final long REPEAT_AFTER_US = 200_000;
+    /**
+     * 屏幕静止时编码器可能好几秒才出一帧，超过这个间隔就重复上一帧，保证网页端缓冲不断流。
+     * 100ms 让静止期的时间线更贴近墙钟、有新帧时能更快接上；重发不增加实际码率，画质不变。
+     */
+    private static final long REPEAT_AFTER_US = 100_000;
 
     private final MediaCodec encoder;
     private final StreamManager streamManager;

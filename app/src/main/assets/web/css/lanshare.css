@@ -1232,6 +1232,38 @@ html, body {
     display: none;
 }
 
+/* 控制模式：阻止浏览器把指针事件解释成滚动/长按选择，并提示可操作 */
+.stream-stage.is-controlling {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: crosshair;
+}
+
+.stream-key-bar {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+}
+
+.stream-key-bar button {
+    min-width: 88px;
+    padding: 7px 12px;
+    border: 1px solid var(--t-border);
+    border-radius: 8px;
+    background: var(--t-card-variant);
+    color: var(--t-text-sec);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.stream-key-bar button:hover {
+    background: var(--t-card);
+    color: var(--t-text);
+}
+
 /* 全屏按钮：出画面后才出现，点了就和点画面一样切换全屏 */
 .stream-fs-btn {
     position: absolute;

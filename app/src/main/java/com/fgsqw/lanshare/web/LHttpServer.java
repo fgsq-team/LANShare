@@ -46,6 +46,7 @@ import com.fgsqw.lanshare.pojo.message.MessageStreamContent;
 import com.fgsqw.lanshare.pojo.network.MediaResult;
 import com.fgsqw.lanshare.stream.StreamManager;
 import com.fgsqw.lanshare.service.LANService;
+import com.fgsqw.lanshare.service.TouchController;
 import com.fgsqw.lanshare.toast.T;
 import com.fgsqw.lanshare.utils.*;
 
@@ -966,6 +967,14 @@ public class LHttpServer {
                     } else if (cmd == WSCmd.SCREEN_AUDIO) {
                         streamManager.requestAudio(lanService,
                                 jsonObject.getBooleanValue("on"));
+                    } else if (cmd == WSCmd.SCREEN_CONTROL_ENABLE) {
+                        TouchController.get().requestEnable(lanService);
+                    } else if (cmd == WSCmd.SCREEN_CONTROL_DISABLE) {
+                        TouchController.get().disable(lanService);
+                    } else if (cmd == WSCmd.SCREEN_TOUCH) {
+                        TouchController.get().handleTouch(jsonObject);
+                    } else if (cmd == WSCmd.SCREEN_KEY) {
+                        TouchController.get().handleKey(jsonObject.getString("key"));
                     } else if (cmd == WSCmd.PING) {
                         JSONObject pong = new JSONObject();
                         pong.put("cmd", WSCmd.PONG);

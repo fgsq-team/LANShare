@@ -25,6 +25,7 @@ import android.view.Surface;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
+import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.stream.AudioMp4Muxer;
 import com.fgsqw.lanshare.stream.H264Encoder;
@@ -291,19 +292,24 @@ public class ScreenCaptureService extends Service {
         };
         projection.registerCallback(projectionCallback, codecHandler);
 
-        DisplayMetrics metrics = getResources().getDisplayMetrics();
-        int longSide = Math.max(metrics.widthPixels, metrics.heightPixels);
+        // 必须按整块物理屏（含状态栏/导航栏）的尺寸抓屏，才能和网页端归一化坐标、
+        // 无障碍手势坐标系保持同一个基准；用 getDisplayMetrics() 的可用区会导致
+        // 画面比例被拉伸、触控越靠边偏差越大。
+        int[] screen = App.getRealScreenSize();
+        int screenW = screen[0] > 0 ? screen[0] : getResources().getDisplayMetrics().widthPixels;
+        int screenH = screen[1] > 0 ? screen[1] : getResources().getDisplayMetrics().heightPixels;
+        int longSide = Math.max(screenW, screenH);
         // 按长边等比缩放。用整数倍除法的话，2166/1280 会得到 1，等于完全不缩放
         int target = Math.min(longSide, MAX_LONG_SIDE);
-        width = Math.max(2, (int) ((long) metrics.widthPixels * target / longSide) & ~1);
-        height = Math.max(2, (int) ((long) metrics.heightPixels * target / longSide) & ~1);
+        width = Math.max(2, (int) ((long) screenW * target / longSide) & ~1);
+        height = Math.max(2, (int) ((long) screenH * target / longSide) & ~1);
 
         encoder = H264Encoder.create(width, height, FPS);
         inputSurface = encoder.createInputSurface();
         encoder.start();
 
         virtualDisplay = projection.createVirtualDisplay("LANShareScreen",
-                width, height, metrics.densityDpi,
+                width, height, getResources().getDisplayMetrics().densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                 inputSurface, null, codecHandler);
 

@@ -1,7 +1,10 @@
 package com.fgsqw.lanshare;
 
 import android.app.Application;
+import android.content.Context;
 import android.os.Build;
+import android.util.DisplayMetrics;
+import android.view.WindowManager;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
@@ -32,6 +35,34 @@ public class App extends Application {
             return "";
         }
         return app.getString(resid);
+    }
+
+    /**
+     * 屏幕真实物理像素尺寸（包含状态栏/导航栏区域）。
+     *
+     * <p>getDisplayMetrics() 返回的是应用可用区，会扣掉状态栏和导航栏；而 MediaProjection
+     * 抓屏和无障碍手势坐标系用的都是整块物理屏。投屏画面比例、网页归一化坐标、手势注入
+     * 三处必须统一到这个基准，否则越靠屏幕边缘偏差越大（典型表现：左边更左、右边更右、
+     * 下边更靠上）。</p>
+     *
+     * @return int[]{widthPixels, heightPixels}，取不到时返回 {0, 0}
+     */
+    @SuppressWarnings("deprecation")
+    public static int[] getRealScreenSize() {
+        if (app == null) {
+            return new int[]{0, 0};
+        }
+        WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+        if (wm == null) {
+            DisplayMetrics dm = app.getResources().getDisplayMetrics();
+            return new int[]{dm.widthPixels, dm.heightPixels};
+        }
+        // 注意：不能用 getCurrentWindowMetrics().getBounds()，那是应用窗口区域（不含
+        // 状态栏/导航栏）；getRealMetrics 虽在 API 30 标记废弃，但仍是返回整块物理屏
+        // 尺寸的最直接方式，与 MediaProjection 抓屏范围一致。
+        DisplayMetrics dm = new DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(dm);
+        return new int[]{dm.widthPixels, dm.heightPixels};
     }
 
     @Override

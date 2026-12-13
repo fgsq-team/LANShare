@@ -164,6 +164,12 @@
                 android:noHistory="true"
                 android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <activity
+                android:name="com.fgsqw.lanshare.activity.ScreenControlActivity"
+                android:excludeFromRecents="true"
+                android:exported="false"
+                android:noHistory="true"
+                android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <activity
                 android:name="com.fgsqw.lanshare.activity.video.VideoPlayer"
                 android:configChanges="keyboardHidden|orientation|screenSize"
                 android:launchMode="singleTask"
@@ -179,6 +185,17 @@
                 android:name="com.fgsqw.lanshare.service.CameraCaptureService"
                 android:exported="false"
                 android:foregroundServiceType="camera"/>
+        <service
+                android:name="com.fgsqw.lanshare.service.ScreenControlService"
+                android:exported="false"
+                android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data
+                    android:name="android.accessibilityservice"
+                    android:resource="@xml/screen_control_service"/>
+        </service>
         <provider
                 android:name="androidx.core.content.FileProvider"
                 android:authorities="com.fgsqw.lanshare.provider"

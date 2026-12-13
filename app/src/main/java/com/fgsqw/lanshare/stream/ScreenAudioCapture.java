@@ -5,7 +5,6 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioPlaybackCaptureConfiguration;
 import android.media.AudioRecord;
-import android.media.AudioTimestamp;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
@@ -134,8 +133,7 @@ public final class ScreenAudioCapture {
 
     private void loop() {
         byte[] pcm = new byte[READ_BYTES];
-        long firstPtsUs = 0;
-        long fedSamples = 0;
+        long lastPtsUs = 0;
         try {
             while (running) {
                 int read = record.read(pcm, 0, pcm.length);
@@ -149,14 +147,17 @@ public final class ScreenAudioCapture {
                 if (read == 0) {
                     continue;
                 }
-                if (firstPtsUs <= 0) {
-                    firstPtsUs = firstPts();
+                // PTS 用 MONOTONIC 墙钟，与视频编码器 PTS 同一时间基准。
+                // 之前按累计采样数推算，read 偶发失败时会落后并持续漂移，
+                // 导致浏览器端不断 seek 追赶，表现为“越跑越卡”。
+                long ptsUs = System.nanoTime() / 1000;
+                if (ptsUs <= lastPtsUs) {
+                    ptsUs = lastPtsUs + 1;
                 }
-                long ptsUs = firstPtsUs + fedSamples * 1_000_000L / SAMPLE_RATE;
-                if (!feed(pcm, read, ptsUs)) {
-                    break;
-                }
-                fedSamples += read / (2 * CHANNELS);
+                lastPtsUs = ptsUs;
+                // 编码器短暂满时不退出线程，丢这一帧继续采集即可；
+                // 之前直接 break 会让音频永久停止，只有重启 app 才恢复。
+                feed(pcm, read, ptsUs);
                 drain(0);
             }
         } catch (Exception e) {
@@ -164,21 +165,6 @@ public final class ScreenAudioCapture {
                 callback.onError(e.getMessage());
             }
         }
-    }
-
-    /**
-     * 采集时间戳与编码视频的 PTS 同为单调时钟，这样才能对齐。
-     */
-    private long firstPts() {
-        AudioTimestamp timestamp = new AudioTimestamp();
-        try {
-            if (record.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC)
-                    == AudioRecord.SUCCESS && timestamp.nanoTime > 0) {
-                return timestamp.nanoTime / 1000;
-            }
-        } catch (Exception ignored) {
-        }
-        return System.nanoTime() / 1000;
     }
 
     private boolean feed(byte[] pcm, int size, long ptsUs) {

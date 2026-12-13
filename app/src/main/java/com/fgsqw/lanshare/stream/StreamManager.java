@@ -58,6 +58,8 @@ public final class StreamManager {
     private volatile byte[] initSegment;
     /** 视频首帧 PTS（微秒），音频时间轴以它为 0 点；0 表示尚未产出视频帧 */
     private volatile long basePtsUs;
+    /** 网页远程控制开关：仅投屏实例有意义，随状态一起推送给网页端 */
+    private volatile boolean controlEnabled;
     private volatile boolean audioActive;
     private volatile String audioMime;
     private volatile byte[] audioInit;
@@ -175,6 +177,19 @@ public final class StreamManager {
         } else {
             broadcastStatus(status, message);
         }
+    }
+
+    public boolean isControlEnabled() {
+        return controlEnabled;
+    }
+
+    /**
+     * 远程控制状态变化：重新推一条状态，网页按钮和主界面提示条都会同步。
+     */
+    public synchronized void setControlEnabled(boolean enabled) {
+        controlEnabled = enabled;
+        // 取消授权时值没变也要推一次，网页端才能从「开启中」回到「关」
+        broadcastStatus(status, message);
     }
 
     public long getBasePtsUs() {
@@ -297,6 +312,7 @@ public final class StreamManager {
         }
         if (!camera) {
             object.put("audio", audioActive);
+            object.put("control", controlEnabled);
             String amime = audioMime;
             if (amime != null) {
                 object.put("amime", amime);

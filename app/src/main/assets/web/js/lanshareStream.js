@@ -6,13 +6,44 @@
 // 两条时间轴都以首帧视频 PTS 为基准，播放时按进度做漂移校正
 // ============================================================
 
-// 实时流延迟控制：正常靠变速悄悄追上，只有积压过多才跳转
-var LIVE_TARGET = 0.3;
-var LIVE_SOFT_BEHIND = 0.6;
-var LIVE_MAX_RATE = 1.5;
-var SCREEN_SEEK_THRESHOLD = 2.5;
-var SCREEN_SEEK_COOLDOWN = 2000;
+// 实时流延迟控制：正常靠变速悄悄追上，只有积压过多才跳转。
+// 两档共用一套逻辑，只调缓冲目标与追帧阈值，不改码率/分辨率，画质不受影响。
+// smooth = 原参数（抗抖动，默认）；low = 压缩缓冲，局域网下延迟更低。
+var LATENCY_MODES = {
+    smooth: {target: 0.3, soft: 0.6, maxRate: 1.5, seek: 2.5, cooldown: 2000},
+    low:    {target: 0.12, soft: 0.28, maxRate: 1.5, seek: 1.2, cooldown: 1500}
+};
+var LIVE_CFG_KEY = 'lanshare_latency_mode';
+var latencyMode = (function () {
+    try {
+        var saved = localStorage.getItem(LIVE_CFG_KEY);
+        if (saved === 'low' || saved === 'smooth') {
+            return saved;
+        }
+    } catch (e) {
+    }
+    return 'smooth';
+})();
 var AUDIO_MIME = 'audio/mp4; codecs="mp4a.40.2"';
+
+function getLatencyMode() {
+    return latencyMode;
+}
+
+// 已创建的播放器实例，切换档位时通知它们立即向新缓冲目标收敛
+var streamPlayers = [];
+
+function setLatencyMode(mode) {
+    latencyMode = mode === 'low' ? 'low' : 'smooth';
+    try {
+        localStorage.setItem(LIVE_CFG_KEY, latencyMode);
+    } catch (e) {
+    }
+    for (var i = 0; i < streamPlayers.length; i++) {
+        streamPlayers[i].applyLatency();
+    }
+    return latencyMode;
+}
 
 function createStreamPlayer(cfg) {
     var ws = null;
@@ -34,10 +65,20 @@ function createStreamPlayer(cfg) {
     var lastToggle = 0;
     var fsIdleTimer = null;
 
+    var hasControl = !!cfg.controlEnableCmd;
+    var controlEnabled = false;
+    var controlRequested = false;
+    // 同一时刻可能有多根手指，pointerId -> { start, lastSent, ended, points }
+    var pointers = {};
+    var pointerCount = 0;
+    var MOVE_INTERVAL_MS = 16;
+    var multipoint = false;
+
     var hasAudio = !!cfg.audioCmd;
     var audioPipe = null;   // { el, ms, url, sb, queue, initPending, initDone, started }
     var audioUnsupported = false;
     var audioSyncTimer = null;
+    var lastAudioSeek = 0;
     var audioActive = false;
     var audioRequested = false;
     // 用户确认关闭后，丢掉在途的音频分片，避免关掉后短暂又冒出声音；
@@ -132,7 +173,8 @@ function createStreamPlayer(cfg) {
     }
 
     // ==================== 全屏 ====================
-    // 出画面后点一下画面就进全屏：优先浏览器原生全屏，不支持时退化成贴满视口的伪全屏，
+    // 全屏由画面角落的全屏按钮触发；单击画面保留给观看/触摸控制，不再切换全屏。
+    // 优先浏览器原生全屏，不支持时退化成贴满视口的伪全屏，
     // iPhone 的 Safari 只能让 <video> 自己进系统播放器，单独走一条路
 
     function stageNode() {
@@ -383,6 +425,9 @@ function createStreamPlayer(cfg) {
             ws = null;
             mime = null;
             setLive(false);
+            if (hasControl) {
+                syncControl(false);
+            }
             resetAudioState();
             resetPlayer();
             setStatus(cfg.disconnectedText);
@@ -406,6 +451,9 @@ function createStreamPlayer(cfg) {
         pendingStart = false;
         mime = null;
         setLive(false);
+        if (hasControl) {
+            syncControl(false);
+        }
         resetAudioState();
         resetPlayer();
         setStatus(cfg.idleText);
@@ -421,6 +469,9 @@ function createStreamPlayer(cfg) {
         // 以服务端状态为准：服务端收不到/给不了声音时会回 audio=false，这里用来纠正开关
         if (hasAudio && typeof data.audio === 'boolean') {
             syncAudio(data.audio);
+        }
+        if (hasControl && typeof data.control === 'boolean') {
+            syncControl(data.control);
         }
         switch (data.status) {
             case 'starting':
@@ -500,6 +551,257 @@ function createStreamPlayer(cfg) {
         }
     }
 
+    // ==================== 远程控制（网页指针 → 手机手势） ====================
+
+    function syncControl(on) {
+        controlEnabled = !!on;
+        controlRequested = controlEnabled;
+        var stage = el(cfg.stageId);
+        if (stage) {
+            stage.classList.toggle('is-controlling', controlEnabled);
+        }
+        if (!controlEnabled) {
+            pointers = {};
+            pointerCount = 0;
+            multipoint = false;
+        }
+        if (cfg.onControlState) {
+            cfg.onControlState(controlEnabled, controlRequested);
+        }
+    }
+
+    function requestControl(on) {
+        if (!hasControl) {
+            return;
+        }
+        var cmd = on ? cfg.controlEnableCmd : cfg.controlDisableCmd;
+        if (!sendJson({ cmd: cmd })) {
+            return;
+        }
+        controlRequested = !!on;
+        // 服务端确认后会推 control 状态；这里先给个「开启中」的即时反馈
+        if (cfg.onControlState) {
+            cfg.onControlState(controlEnabled, controlRequested);
+        }
+        if (!on) {
+            syncControl(false);
+        }
+    }
+
+    function toggleControl() {
+        requestControl(!(controlRequested || controlEnabled));
+    }
+
+    function sendKey(key) {
+        if (!controlEnabled) {
+            return;
+        }
+        sendJson({ cmd: SCREEN_KEY, key: key });
+    }
+
+    /**
+     * 把客户端坐标换算成归一化 [0,1]。
+     * 舞台尺寸已按流分辨率和旋转角算过，视频用 object-fit: contain 铺在里面，
+     * 所以这里要剔除 contain 留下的黑边，否则边缘点击会偏移。
+     */
+    function normalizePoint(event) {
+        var video = el(cfg.videoId);
+        if (!video) {
+            return null;
+        }
+        var rect = video.getBoundingClientRect();
+        if (!rect.width || !rect.height) {
+            return null;
+        }
+        var rawW = streamWidth || video.videoWidth || rect.width;
+        var rawH = streamHeight || video.videoHeight || rect.height;
+        var quarterTurn = rotate === 90 || rotate === 270;
+        var ratio = quarterTurn ? rawH / rawW : rawW / rawH;
+        var dispW = Math.min(rect.width, rect.height * ratio);
+        var dispH = dispW / ratio;
+        var left = rect.left + (rect.width - dispW) / 2;
+        var top = rect.top + (rect.height - dispH) / 2;
+        var nx = (event.clientX - left) / dispW;
+        var ny = (event.clientY - top) / dispH;
+        if (nx < 0 || nx > 1 || ny < 0 || ny > 1) {
+            return null;
+        }
+        // 画面旋转过的话，把显示坐标转回流坐标系，和手机屏幕方向对应
+        if (rotate === 90) {
+            return [ny, 1 - nx];
+        }
+        if (rotate === 180) {
+            return [1 - nx, 1 - ny];
+        }
+        if (rotate === 270) {
+            return [1 - ny, nx];
+        }
+        return [nx, ny];
+    }
+
+    // 实时协议：按下 / 移动 / 抬手各发一条，手机端边收边注入，滑动能实时跟手。
+    // 纯点击和长按由手机端合并成一次完整手势，响应速度和原来一样。
+    function sendTouchPhase(phase, id, point, t) {
+        return sendJson({
+            cmd: SCREEN_TOUCH,
+            phase: phase,
+            id: id,
+            x: point[0],
+            y: point[1],
+            t: t
+        });
+    }
+
+    function onPointerDown(event) {
+        if (!controlEnabled || !liveNow || !hasControl) {
+            return;
+        }
+        // 全屏按钮等 UI 控件嵌在舞台内，点它们不能被当成触摸注入手机
+        if (event.target && event.target.closest && event.target.closest('button')) {
+            return;
+        }
+        var point = normalizePoint(event);
+        if (!point) {
+            return;
+        }
+        event.preventDefault();
+        try {
+            event.target.setPointerCapture(event.pointerId);
+        } catch (e) {
+        }
+        // 第二根手指按下：前面单指可能已经实时注入过，无法撤销，
+        // 但后续统一切到老协议一次性发送多指手势，保证捏合/旋转仍然成立
+        if (pointerCount > 0) {
+            multipoint = true;
+        }
+        pointers[event.pointerId] = {
+            start: event.timeStamp,
+            lastSent: event.timeStamp,
+            ended: false,
+            points: [[point[0], point[1], 0]],
+            end: 0
+        };
+        pointerCount++;
+        if (!multipoint) {
+            sendTouchPhase('begin', event.pointerId, point, 0);
+        }
+    }
+
+    function onPointerMove(event) {
+        var pointer = pointers[event.pointerId];
+        if (!pointer || pointer.ended || !controlEnabled) {
+            return;
+        }
+        var point = normalizePoint(event);
+        if (!point) {
+            return;
+        }
+        event.preventDefault();
+        var now = event.timeStamp;
+        var t = Math.max(1, Math.round(now - pointer.start));
+        var moved = Math.abs(point[0] - pointer.points[pointer.points.length - 1][0]) > 0.001
+                || Math.abs(point[1] - pointer.points[pointer.points.length - 1][1]) > 0.001;
+        // path 始终记录，多指切换后靠它一次性还原完整轨迹
+        if (moved && pointer.points.length < 256) {
+            pointer.points.push([point[0], point[1], t]);
+        }
+        if (multipoint) {
+            return;
+        }
+        // 高频节流：16ms 一帧足够跟手，也避免 WebSocket 被 move 淹没
+        if (!moved || now - pointer.lastSent < MOVE_INTERVAL_MS) {
+            return;
+        }
+        pointer.lastSent = now;
+        sendTouchPhase('move', event.pointerId, point, t);
+    }
+
+    function onPointerUp(event) {
+        var pointer = pointers[event.pointerId];
+        if (!pointer || pointer.ended) {
+            return;
+        }
+        event.preventDefault();
+        pointer.ended = true;
+        var point = normalizePoint(event);
+        var duration = Math.max(1, Math.round(event.timeStamp - pointer.start));
+        pointer.end = duration;
+        if (point) {
+            var last = pointer.points[pointer.points.length - 1];
+            if (point[0] !== last[0] || point[1] !== last[1]) {
+                pointer.points.push([point[0], point[1], duration]);
+            }
+            last = pointer.points[pointer.points.length - 1];
+            last[2] = duration;
+        }
+        delete pointers[event.pointerId];
+        pointerCount = Math.max(0, pointerCount - 1);
+
+        if (multipoint) {
+            // 多指：等全部手指抬起，一次性发老协议完整手势
+            var allEnded = true;
+            for (var id in pointers) {
+                if (!pointers[id].ended) {
+                    allEnded = false;
+                    break;
+                }
+            }
+            if (allEnded) {
+                flushPointers();
+            }
+        } else {
+            sendTouchPhase('end', event.pointerId, point || [0, 0], duration);
+        }
+    }
+
+    function onPointerCancel(event) {
+        var pointer = pointers[event.pointerId];
+        if (!pointer) {
+            return;
+        }
+        if (!multipoint) {
+            sendTouchPhase('cancel', event.pointerId, [0, 0], 0);
+        }
+        delete pointers[event.pointerId];
+        pointerCount = Math.max(0, pointerCount - 1);
+    }
+
+    function flushPointers() {
+        var list = [];
+        for (var id in pointers) {
+            var pointer = pointers[id];
+            if (pointer.points.length) {
+                list.push({
+                    id: Number(id) || 0,
+                    path: pointer.points,
+                    end: pointer.end || 1
+                });
+            }
+        }
+        pointers = {};
+        pointerCount = 0;
+        multipoint = false;
+        if (!list.length || !sendJson({ cmd: SCREEN_TOUCH, pointers: list })) {
+            return;
+        }
+    }
+
+    (function bindControl() {
+        var stage = el(cfg.stageId);
+        if (!stage || !hasControl) {
+            return;
+        }
+        stage.addEventListener('pointerdown', onPointerDown);
+        stage.addEventListener('pointermove', onPointerMove);
+        stage.addEventListener('pointerup', onPointerUp);
+        stage.addEventListener('pointercancel', onPointerCancel);
+        stage.addEventListener('contextmenu', function (event) {
+            if (controlEnabled) {
+                event.preventDefault();
+            }
+        });
+    })();
+
     // ==================== 音频通道（独立 <audio> + MediaSource） ====================
 
     function ensureAudioPipe() {
@@ -536,7 +838,10 @@ function createStreamPlayer(cfg) {
             try {
                 var sb = pipe.ms.addSourceBuffer(AUDIO_MIME);
                 sb.mode = 'segments';
-                sb.addEventListener('updateend', audioPump);
+                sb.addEventListener('updateend', function () {
+                    trimAudioBuffer(pipe);
+                    audioPump();
+                });
                 pipe.sb = sb;
             } catch (e) {
                 console.error(e);
@@ -578,6 +883,26 @@ function createStreamPlayer(cfg) {
         audioPump();
     }
 
+    // 音频 SourceBuffer 从不清理会不断堆积，长时间运行后触发 QuotaExceededError，
+    // 之后每个片段都 append 失败、音频永久断流（重启页面才好）。这里定期丢弃播放点
+    // 之前的旧缓冲，把内存占用压在很小范围内。
+    function trimAudioBuffer(pipe) {
+        if (!pipe || !pipe.sb || pipe.sb.updating || !pipe.el.buffered.length) {
+            return;
+        }
+        var audio = pipe.el;
+        var keep = 2; // 播放点前保留 2 秒，避免 seek 回退时无数据
+        var head = audio.buffered.start(0);
+        var cutTo = audio.currentTime - keep;
+        if (cutTo > head + 0.5) {
+            try {
+                pipe.sb.remove(head, cutTo);
+            } catch (e) {
+                console.error(e);
+            }
+        }
+    }
+
     function audioPump() {
         var pipe = audioPipe;
         if (!pipe || !pipe.sb || pipe.sb.updating) {
@@ -592,13 +917,40 @@ function createStreamPlayer(cfg) {
                 return;
             }
             if (pipe.queue.length > 0) {
-                pipe.sb.appendBuffer(pipe.queue.shift());
+                var next = pipe.queue.shift();
+                try {
+                    pipe.sb.appendBuffer(next);
+                } catch (e) {
+                    // 缓冲已满时丢弃最旧数据后重试一次，避免音频彻底断流
+                    if (e && e.name === 'QuotaExceededError') {
+                        pipe.queue.unshift(next);
+                        hardTrimAudio(pipe);
+                        return;
+                    }
+                    throw e;
+                }
                 return;
             }
         } catch (e) {
             console.error(e);
         }
         startAudioPlayback();
+    }
+
+    // 应急清理：把缓冲裁到播放点附近，供 QuotaExceededError 恢复用
+    function hardTrimAudio(pipe) {
+        if (!pipe.sb || pipe.sb.updating || !pipe.el.buffered.length) {
+            return;
+        }
+        var audio = pipe.el;
+        var head = audio.buffered.start(0);
+        var tail = audio.buffered.end(audio.buffered.length - 1);
+        var cutTo = Math.min(tail, Math.max(head + 0.1, audio.currentTime - 0.5));
+        try {
+            pipe.sb.remove(head, cutTo);
+        } catch (e) {
+            console.error(e);
+        }
     }
 
     function startAudioPlayback() {
@@ -649,19 +1001,25 @@ function createStreamPlayer(cfg) {
         var bufferStart = audio.buffered.start(0);
         var bufferEnd = audio.buffered.end(audio.buffered.length - 1);
         var target = Math.max(bufferStart, Math.min(video.currentTime, bufferEnd));
-        if (force || Math.abs(video.currentTime - audio.currentTime) > 0.35) {
-            if (Math.abs(audio.currentTime - target) > 0.05) {
+        var now = Date.now();
+        // seek 比变速刺耳得多：只有偏差明显、且距上次 seek 足够久才跳，
+        // 其余情况一律用 playbackRate 平滑追赶，避免每 500ms 反复跳转造成卡顿感。
+        var farOff = Math.abs(video.currentTime - audio.currentTime) > 0.5;
+        if (force || (farOff && now - lastAudioSeek > 2000)) {
+            if (Math.abs(audio.currentTime - target) > 0.08) {
                 try {
                     audio.currentTime = target;
+                    lastAudioSeek = now;
                 } catch (e) {
                     console.error(e);
                 }
             }
         } else {
             var drift = video.currentTime - audio.currentTime;
-            var base = video.playbackRate || 1;
-            var corr = drift > 0.06 ? 0.08 : drift < -0.06 ? -0.08 : 0;
-            var rate = Math.min(1.6, Math.max(0.6, base * (1 + corr)));
+            // 以 1.0 为基准微调，不跟随视频的 playbackRate：
+            // 低延迟档视频可能加速到 1.5，音频若跟着放大到 1.6 会明显变调、听感发卡。
+            var corr = drift > 0.05 ? 0.04 : drift < -0.05 ? -0.04 : 0;
+            var rate = Math.min(1.1, Math.max(0.9, 1 + corr));
             if (audio.playbackRate !== rate) {
                 audio.playbackRate = rate;
             }
@@ -674,6 +1032,7 @@ function createStreamPlayer(cfg) {
     function dropAudio() {
         var pipe = audioPipe;
         audioPipe = null;
+        lastAudioSeek = 0;
         if (audioSyncTimer) {
             clearInterval(audioSyncTimer);
             audioSyncTimer = null;
@@ -840,6 +1199,7 @@ function createStreamPlayer(cfg) {
         if (!sourceBuffer) {
             return;
         }
+        var live = LATENCY_MODES[latencyMode] || LATENCY_MODES.smooth;
         var bufferedEnd = -1;
         if (video.buffered.length > 0) {
             bufferedEnd = video.buffered.end(video.buffered.length - 1);
@@ -847,7 +1207,7 @@ function createStreamPlayer(cfg) {
         // 播放到缓冲末尾时浏览器会进入 ended/paused，跳到最新位置继续
         if ((video.paused || video.ended) && !playPending) {
             if (video.ended && bufferedEnd > 0) {
-                video.currentTime = Math.max(0, bufferedEnd - LIVE_TARGET);
+                video.currentTime = Math.max(0, bufferedEnd - live.target);
             }
             requestPlay(video);
         }
@@ -856,13 +1216,13 @@ function createStreamPlayer(cfg) {
         }
         var behind = bufferedEnd - video.currentTime;
         // 落后越多播得越快，回到目标延迟就恢复原速，比频繁 seek 平滑得多
-        var rate = behind <= LIVE_SOFT_BEHIND ? 1 : Math.min(LIVE_MAX_RATE, 1 + (behind - LIVE_SOFT_BEHIND) / 2);
+        var rate = behind <= live.soft ? 1 : Math.min(live.maxRate, 1 + (behind - live.soft) / 2);
         var now = Date.now();
-        if (behind > SCREEN_SEEK_THRESHOLD && now - lastSeek > SCREEN_SEEK_COOLDOWN) {
+        if (behind > live.seek && now - lastSeek > live.cooldown) {
             // 变速也追不上（比如断线后积压）才跳转，加冷却避免进度条反复闪
             lastSeek = now;
             rate = 1;
-            video.currentTime = Math.max(0, bufferedEnd - LIVE_TARGET);
+            video.currentTime = Math.max(0, bufferedEnd - live.target);
         }
         if (video.playbackRate !== rate) {
             video.playbackRate = rate;
@@ -898,7 +1258,7 @@ function createStreamPlayer(cfg) {
         });
     })();
 
-    // 全屏交互：点画面切换全屏，角落按钮同理；Esc 关掉伪全屏
+    // 全屏交互：只走角落全屏按钮；Esc 关掉伪全屏
     (function () {
         var stage = stageNode();
         if (!stage) {
@@ -914,13 +1274,7 @@ function createStreamPlayer(cfg) {
         }
         stage.addEventListener('mousemove', armFsIdle);
         stage.addEventListener('touchstart', armFsIdle, { passive: true });
-        stage.addEventListener('click', function () {
-            // 还没画面时不响应，避免点了没反应又黑屏
-            if (!liveNow) {
-                return;
-            }
-            toggleFullscreen();
-        });
+        // 单击画面不再切换全屏：全屏只走角落按钮，画面点击完整留给远程触摸控制
         document.addEventListener('fullscreenchange', onFullscreenChange);
         document.addEventListener('webkitfullscreenchange', onFullscreenChange);
         document.addEventListener('MSFullscreenChange', onFullscreenChange);
@@ -947,11 +1301,23 @@ function createStreamPlayer(cfg) {
     applyLayout();
     notifyAudio();
 
-    return {
+    // 档位切换后主动追一次，避免等到下一个 append 才收敛
+    function applyLatency() {
+        var video = el(cfg.videoId);
+        if (video) {
+            keepPlaying(video);
+        }
+    }
+    var player = {
         start: start,
         stop: stop,
         applyLayout: applyLayout,
         toggleAudio: toggleAudio,
+        toggleControl: toggleControl,
+        sendKey: sendKey,
+        isControlOn: function () {
+            return controlEnabled;
+        },
         toggleFullscreen: toggleFullscreen,
         isFullscreen: function () {
             return !!fsMode;
@@ -961,6 +1327,9 @@ function createStreamPlayer(cfg) {
         },
         switchFacing: function () {
             send(cfg.switchCmd);
-        }
+        },
+        applyLatency: applyLatency
     };
+    streamPlayers.push(player);
+    return player;
 }
