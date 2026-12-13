@@ -58,6 +58,8 @@ public final class StreamManager {
     private volatile byte[] initSegment;
     /** 视频首帧 PTS（微秒），音频时间轴以它为 0 点；0 表示尚未产出视频帧 */
     private volatile long basePtsUs;
+    /** 网页远程控制开关：仅投屏实例有意义，随状态一起推送给网页端 */
+    private volatile boolean controlEnabled;
     private volatile boolean audioActive;
     private volatile String audioMime;
     private volatile byte[] audioInit;
@@ -94,6 +96,118 @@ public final class StreamManager {
 
     public void removeListener(Listener listener) {
         listeners.remove(listener);
+    }
+
+    /**
+     * 裸流消费者：软件内投屏（V5 直连）需要未经 fMP4 封装的原始帧，
+     * 直接喂给对端的 MediaCodec 解码，省掉封装/解封装和浏览器 MSE 缓冲。
+     * 网页端和 app 端可以同时消费同一次采集，互不影响。
+     */
+    public interface RawSink {
+        /** 视频解码参数：SPS/PPS 已拼成 Annex-B */
+        void onVideoConfig(int width, int height, byte[] annexB);
+
+        void onVideoFrame(byte[] annexB, boolean keyFrame, long ptsUs);
+
+        /** 音频解码参数：AAC AudioSpecificConfig */
+        default void onAudioConfig(int sampleRate, int channels, byte[] asc) {
+        }
+
+        default void onAudioFrame(byte[] aac, long ptsUs) {
+        }
+    }
+
+    private volatile RawSink rawSink;
+
+    public void setRawSink(RawSink sink) {
+        this.rawSink = sink;
+    }
+
+    /** 是否有软件内投屏在消费裸流 */
+    public boolean hasRawSink() {
+        return rawSink != null;
+    }
+
+    /** 是否有网页端在看：没有的话编码线程可以省掉 fMP4 封装（每帧一次拷贝和格式转换） */
+    public synchronized boolean hasClients() {
+        return !clients.isEmpty();
+    }
+
+    /** 置位后由编码线程在下一次循环里向编码器要一个关键帧 */
+    private volatile boolean syncRequested;
+    /** 上一秒因为网络写不出去丢掉的帧数，供编码线程做码率自适应 */
+    private volatile int droppedSinceReport;
+
+    /**
+     * 发送队列因为慢网络丢帧后调用：参考链断了一大段，干等到下一个自然关键帧（好几秒）
+     * 就是肉眼可见的卡住，直接让编码器立刻吐一个 IDR 就能马上恢复。
+     */
+    public void requestSyncFrame() {
+        syncRequested = true;
+    }
+
+    boolean consumeSyncRequest() {
+        if (!syncRequested) {
+            return false;
+        }
+        syncRequested = false;
+        return true;
+    }
+
+    /** 发送端报告本窗口丢了多少帧，编码线程据此下调码率 */
+    public void reportDroppedFrames(int count) {
+        if (count > 0) {
+            droppedSinceReport += count;
+        }
+    }
+
+    int consumeDroppedFrames() {
+        int value = droppedSinceReport;
+        droppedSinceReport = 0;
+        return value;
+    }
+
+    /**
+     * 裸流回调都在编码线程里执行，这里吞掉异常，避免某一个对端断开把整条采集链路带崩。
+     */
+    public void onRawVideoConfig(int width, int height, byte[] annexB) {
+        RawSink sink = rawSink;
+        if (sink != null) {
+            try {
+                sink.onVideoConfig(width, height, annexB);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    public void onRawVideoFrame(byte[] annexB, boolean keyFrame, long ptsUs) {
+        RawSink sink = rawSink;
+        if (sink != null) {
+            try {
+                sink.onVideoFrame(annexB, keyFrame, ptsUs);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    public void onRawAudioConfig(int sampleRate, int channels, byte[] asc) {
+        RawSink sink = rawSink;
+        if (sink != null) {
+            try {
+                sink.onAudioConfig(sampleRate, channels, asc);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    public void onRawAudioFrame(byte[] aac, long ptsUs) {
+        RawSink sink = rawSink;
+        if (sink != null) {
+            try {
+                sink.onAudioFrame(aac, ptsUs);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void notifyListeners() {
@@ -175,6 +289,19 @@ public final class StreamManager {
         } else {
             broadcastStatus(status, message);
         }
+    }
+
+    public boolean isControlEnabled() {
+        return controlEnabled;
+    }
+
+    /**
+     * 远程控制状态变化：重新推一条状态，网页按钮和主界面提示条都会同步。
+     */
+    public synchronized void setControlEnabled(boolean enabled) {
+        controlEnabled = enabled;
+        // 取消授权时值没变也要推一次，网页端才能从「开启中」回到「关」
+        broadcastStatus(status, message);
     }
 
     public long getBasePtsUs() {
@@ -297,6 +424,7 @@ public final class StreamManager {
         }
         if (!camera) {
             object.put("audio", audioActive);
+            object.put("control", controlEnabled);
             String amime = audioMime;
             if (amime != null) {
                 object.put("amime", amime);

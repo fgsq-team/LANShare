@@ -46,6 +46,7 @@ import com.fgsqw.lanshare.pojo.message.MessageStreamContent;
 import com.fgsqw.lanshare.pojo.network.MediaResult;
 import com.fgsqw.lanshare.stream.StreamManager;
 import com.fgsqw.lanshare.service.LANService;
+import com.fgsqw.lanshare.service.TouchController;
 import com.fgsqw.lanshare.toast.T;
 import com.fgsqw.lanshare.utils.*;
 
@@ -966,6 +967,14 @@ public class LHttpServer {
                     } else if (cmd == WSCmd.SCREEN_AUDIO) {
                         streamManager.requestAudio(lanService,
                                 jsonObject.getBooleanValue("on"));
+                    } else if (cmd == WSCmd.SCREEN_CONTROL_ENABLE) {
+                        TouchController.get().requestEnable(lanService);
+                    } else if (cmd == WSCmd.SCREEN_CONTROL_DISABLE) {
+                        TouchController.get().disable(lanService);
+                    } else if (cmd == WSCmd.SCREEN_TOUCH) {
+                        TouchController.get().handleTouch(jsonObject);
+                    } else if (cmd == WSCmd.SCREEN_KEY) {
+                        TouchController.get().handleKey(jsonObject.getString("key"));
                     } else if (cmd == WSCmd.PING) {
                         JSONObject pong = new JSONObject();
                         pong.put("cmd", WSCmd.PONG);
@@ -1070,6 +1079,30 @@ public class LHttpServer {
     }
 
     // ==================== 服务器控制 ====================
+
+    /**
+     * 软件内投屏专用：把指定 IP 直接登记为已授权的网页客户端。
+     * <p>{@code /screen} 是敏感接口，强制校验已通过的 token；而软件内投屏是用户在两台设备上
+     * 主动发起并确认的动作，再让发送端手动点一次“允许网页访问”是多余的，这里按 IP 预授权，
+     * 观看端打开内嵌页面时 {@code /initConfig} 直接返回 pass=true，页面不会弹授权框。</p>
+     *
+     * @param ip 观看端设备的局域网 IP
+     */
+    public void authorizeWebClient(String ip) {
+        if (StringUtils.isEmpty(ip)) {
+            return;
+        }
+        try {
+            Token token = tokenDBUtil.queryCustonIp(ip);
+            if (token == null) {
+                tokenDBUtil.addToken(StringUtils.getUUID(), true, 1, ip, "投屏设备");
+            } else if (token.getPass() != 1) {
+                tokenDBUtil.setPass(token.getToken(), 1);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
 
     /**
      * 获取HTTP服务器实例

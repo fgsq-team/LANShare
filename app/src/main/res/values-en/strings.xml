@@ -43,6 +43,18 @@
     <string name="stream_alert_screen">The web page is viewing your screen</string>
     <string name="stream_alert_camera">The web page is viewing your camera</string>
     <string name="stream_alert_both">The web page is viewing your screen and camera</string>
+    <string name="stream_alert_screen_control">The web page is viewing and controlling your screen</string>
+    <string name="stream_alert_both_control">The web page is viewing your screen and camera, and controlling your screen</string>
+    <string name="screen_control_channel">Web remote control</string>
+    <string name="screen_control_active">Web page is controlling your screen</string>
+    <string name="screen_control_notification">Tap to stop remote control</string>
+    <string name="screen_control_request_title">Allow web control?</string>
+    <string name="screen_control_request_message">Once enabled, the web page can tap your screen with mouse or touch. Only allow devices you trust. You can stop anytime from the notification.</string>
+    <string name="screen_control_allow">Allow</string>
+    <string name="screen_control_guide">Enable the LANShare service in Accessibility settings</string>
+    <string name="screen_control_stop_title">Stop remote control?</string>
+    <string name="screen_control_stop_message">The web page will no longer be able to simulate taps on your screen.</string>
+    <string name="screen_control_accessibility_desc">LANShare web remote control service. Injects taps from the web page into the screen, active only while you have enabled remote control.</string>
 
     <string name="delete_message">Clear Messages</string>
     <string name="scan">Scan and input into the message box</string>

@@ -87,3 +87,6 @@ lint/tmp/
 /app/release
 .openidea
 keystore.properties
+.tmp
+__pycache__/
+*.pyc

@@ -31,4 +31,14 @@ public class WSCmd {
     public static final int CAMERA_SWITCH = 13;
     /** 网页开关投屏声音（携带 on 字段） */
     public static final int SCREEN_AUDIO = 14;
+    /** 网页请求开启远程控制 */
+    public static final int SCREEN_CONTROL_ENABLE = 15;
+    /** 网页请求停止远程控制 */
+    public static final int SCREEN_CONTROL_DISABLE = 16;
+    /** 网页注入触摸手势 */
+    public static final int SCREEN_TOUCH = 17;
+    /** 远程控制状态推送 */
+    public static final int SCREEN_CONTROL_STATUS = 18;
+    /** 网页发送系统按键（back/home/recents） */
+    public static final int SCREEN_KEY = 19;
 }

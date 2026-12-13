@@ -154,9 +154,11 @@
                                 <button class="btn btn-success" id="screenStartBtn" onclick="startScreenCast()">开始投屏</button>
                                 <button class="btn btn-default" id="screenStopBtn" onclick="stopScreenCast()">停止投屏</button>
                                 <button class="btn btn-default" id="screenAudioBtn" onclick="toggleScreenAudio()">声音：关</button>
+                                <button class="btn btn-default" id="screenLatencyBtn" onclick="toggleScreenLatency()">延迟：流畅</button>
+                                <button class="btn btn-default" id="screenControlBtn" onclick="toggleScreenControl()">控制：关</button>
                             </div>
                         </div>
-                        <div class="stream-tip">点击「开始投屏」后，需要在设备上允许录屏授权；声音默认关闭，投屏中可随时开关（安卓设备需 10 及以上）。出画面后点击画面即可全屏观看，再点一下或按 Esc 退出。</div>
+                        <div class="stream-tip">点击「开始投屏」后，需要在设备上允许录屏授权；声音默认关闭，投屏中可随时开关（安卓设备需 10 及以上）。「延迟」默认流畅档更抗网络抖动，切到低延迟档画面更跟手（画质不变，网络不稳时可能偶有卡顿）。开启「控制」并在设备上同意后，可用鼠标或触摸操作手机屏幕。全屏请点击画面右上角的全屏按钮，按 Esc 或再次点击该按钮退出；点击画面本身不会切换全屏，也不会误触手机。</div>
                         <div class="stream-wrap">
                             <div class="stream-stage" id="screenStage">
                                 <video id="screenVideo" class="stream-video" autoplay muted playsinline webkit-playsinline></video>
@@ -169,6 +171,11 @@
                                     <p class="stream-empty-title">暂无画面</p>
                                     <p class="stream-empty-sub">开始投屏后，在设备上同意录屏即可在此观看</p>
                                 </div>
+                            </div>
+                            <div class="stream-key-bar" id="screenKeyBar" style="display:none">
+                                <button type="button" onclick="sendScreenKey('back')" title="返回">← 返回</button>
+                                <button type="button" onclick="sendScreenKey('home')" title="主页">● 主页</button>
+                                <button type="button" onclick="sendScreenKey('recents')" title="最近任务">■ 最近任务</button>
                             </div>
                         </div>
                     </div>
@@ -188,7 +195,7 @@
                                 <button class="btn btn-default" id="cameraSwitchBtn" onclick="switchCameraFacing()">切换摄像头</button>
                             </div>
                         </div>
-                        <div class="stream-tip">点击「启动相机」后，需要在设备上允许相机权限；观看过程中可随时切换摄像头。出画面后点击画面即可全屏观看，再点一下或按 Esc 退出。</div>
+                        <div class="stream-tip">点击「启动相机」后，需要在设备上允许相机权限；观看过程中可随时切换摄像头。出画面后点击画面右上角的全屏按钮即可全屏观看，按 Esc 或再次点击该按钮退出。</div>
                         <div class="stream-wrap">
                             <div class="stream-stage" id="cameraStage">
                                 <video id="cameraVideo" class="stream-video" autoplay muted playsinline webkit-playsinline></video>
