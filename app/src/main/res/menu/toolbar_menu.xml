@@ -47,6 +47,12 @@
         android:orderInCategory="100"
         android:title="@string/screen_cast"
         app:showAsAction="never" />
+
+    <item
+        android:id="@+id/menu_cast_to_device"
+        android:orderInCategory="100"
+        android:title="@string/screen_cast_to_device"
+        app:showAsAction="never" />
 <!--
     <item
         android:id="@+id/menu_acquire_advanced_version"

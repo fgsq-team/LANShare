@@ -3,6 +3,7 @@ package com.fgsqw.lanshare.service.version.five;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.fgsqw.lanshare.App;
+import com.fgsqw.lanshare.activity.ScreenCastControlRequest;
 import com.fgsqw.lanshare.config.Config;
 import com.fgsqw.lanshare.config.PreConfig;
 import com.fgsqw.lanshare.constants.LCmd;
@@ -16,6 +17,7 @@ import com.fgsqw.lanshare.service.CustomDataOutputStream;
 import com.fgsqw.lanshare.service.LANService;
 import com.fgsqw.lanshare.service.RecvFileCallback;
 import com.fgsqw.lanshare.service.version.SyncFeatureHandler;
+import com.fgsqw.lanshare.stream.ScreenCastSender;
 import com.fgsqw.lanshare.service.version.four.FileTransfer;
 import com.fgsqw.lanshare.service.version.four.ProgressCallback;
 import com.fgsqw.lanshare.utils.FileUtil;
@@ -82,7 +84,33 @@ public class FileServerV5 {
             case LCmd.FS_DRAW_SYNC_REQUEST: // 远程绘图同步请求（长连接，V4/V5 共用扩展功能）
                 SyncFeatureHandler.handleDrawSync(lanService, device, socket, inputStream, outputStream);
                 break;
+            case LCmd.FS_SCREEN_SHARE: // 软件内投屏（长连接推裸流）
+                handleScreenShare(device, socket, inputStream, outputStream);
+                break;
         }
+    }
+
+    /**
+     * V5 软件内投屏（被控方流程）：收到发起方的查看/控制请求后，先由本机用户同意或拒绝。
+     * 同意后才推本机画面（H.264 + AAC 裸流）并把对方回传的触控注入本机，
+     * 绝不在用户无感知的情况下自动应答，也不由本机反向请求对方控制自己。
+     */
+    private void handleScreenShare(Device fromDevice, Socket socket, CustomDataInputStream inputStream,
+                                   CustomDataOutputStream outputStream) throws IOException {
+        // 请求配置（audio/name/highQuality）， audio 由被控方按自身采集能力决定
+        inputStream.readString();
+        boolean agreed = ScreenCastControlRequest.confirm(lanService, fromDevice.getDevName());
+        outputStream.writeInt(agreed ? LCmd.FS_AGREE : LCmd.FS_NOT_AGREE);
+        outputStream.flush();
+        if (!agreed) {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
+            return;
+        }
+        // 用户已同意：这条连接直接转成推流/接收触控的会话
+        ScreenCastSender.startAccepted(fromDevice, socket, inputStream);
     }
 
     /**

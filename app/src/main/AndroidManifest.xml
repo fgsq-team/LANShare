@@ -153,6 +153,7 @@
         <activity android:name="com.fgsqw.lanshare.activity.DrawingActivity"/>
         <activity
                 android:name="com.fgsqw.lanshare.activity.ScreenCaptureActivity"
+                android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density"
                 android:excludeFromRecents="true"
                 android:exported="false"
                 android:noHistory="true"
@@ -169,6 +170,21 @@
                 android:exported="false"
                 android:noHistory="true"
                 android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <!-- 被控方收到投屏+控制请求时的同意/拒绝页（可由通知的全屏 Intent 拉起） -->
+        <activity
+                android:name="com.fgsqw.lanshare.activity.ScreenCastControlRequestActivity"
+                android:configChanges="orientation|screenSize|keyboardHidden"
+                android:excludeFromRecents="true"
+                android:exported="false"
+                android:noHistory="true"
+                android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <!-- 软件内投屏的观看界面：保持单实例，第二台设备投进来时走 onNewIntent 换流 -->
+        <activity
+                android:name="com.fgsqw.lanshare.activity.ScreenCastViewerActivity"
+                android:configChanges="orientation|screenSize|keyboardHidden"
+                android:exported="false"
+                android:launchMode="singleTask"
+                android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"/>
         <activity
                 android:name="com.fgsqw.lanshare.activity.video.VideoPlayer"
                 android:configChanges="keyboardHidden|orientation|screenSize"

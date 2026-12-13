@@ -35,6 +35,7 @@ public class LCmd {
     public static final int FS_DRAW_SYNC_REQUEST = 1111; // 绘图同步请求
     public static final int FS_DRAW_SYNC_ACCEPT = 1112;  // 绘图同步接受
     public static final int FS_DRAW_SYNC_REJECT = 1113;  // 绘图同步拒绝
+    public static final int FS_SCREEN_SHARE = 1114;      // 软件内投屏（V5 直连，长连接推裸流）
 
 
     // 使用byte命令避免像int命令那样需要两边转换为byte

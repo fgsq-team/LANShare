@@ -26,21 +26,33 @@ public class ScreenCaptureActivity extends Activity {
 
     private static final int REQUEST_CODE = 0x5C7E;
     private static final int REQUEST_AUDIO_PERMISSION = 0x5C7D;
+    private static final String EXTRA_CAST = "screen_cast_to_device";
 
     public static void start(Context context) {
+        start(context, false);
+    }
+
+    /**
+     * @param castToDevice true 表示软件内投屏（V5 直连另一台设备），仅影响提示文案
+     */
+    public static void start(Context context, boolean castToDevice) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
             StreamManager.getScreen().onCaptureError(
                     App.getResString(R.string.screen_cast_unsupported));
             return;
         }
         Intent intent = new Intent(context, ScreenCaptureActivity.class);
+        intent.putExtra(EXTRA_CAST, castToDevice);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent);
     }
 
+    private boolean castToDevice;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        castToDevice = getIntent().getBooleanExtra(EXTRA_CAST, false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -75,7 +87,8 @@ public class ScreenCaptureActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQUEST_CODE && resultCode == RESULT_OK && data != null) {
-            ScreenCaptureService.start(this, resultCode, data);
+            // 软件内投屏走 V5 直连 + 原生硬解：对端不经过 MSE，给原始分辨率和高帧率
+            ScreenCaptureService.start(this, resultCode, data, castToDevice);
         } else {
             StreamManager.getScreen().onCaptureError(
                     App.getResString(R.string.screen_cast_denied));

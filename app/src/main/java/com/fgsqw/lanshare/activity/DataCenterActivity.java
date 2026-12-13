@@ -45,6 +45,7 @@ import com.fgsqw.lanshare.pojo.message.MessageUriContent;
 import com.fgsqw.lanshare.pojo.network.NetInfo;
 import com.fgsqw.lanshare.service.LANService;
 import com.fgsqw.lanshare.service.MusicService;
+import com.fgsqw.lanshare.stream.ScreenCastControlRequester;
 import com.fgsqw.lanshare.stream.StreamManager;
 import com.fgsqw.lanshare.toast.T;
 import com.fgsqw.lanshare.utils.*;
@@ -1088,6 +1089,37 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         return super.onKeyDown(keyCode, keyEvent);
     }
 
+    /**
+     * 选择一台在线设备作为被控方：由本机发起请求，对方同意后把它的屏幕投过来，
+     * 本机触摸画面即可控制对方（走 V5 直连裸流，不经网页）。
+     * 设备发现仍在 LANService，这里只负责挑目标并发起请求。
+     */
+    private void selectCastTarget() {
+        if (ScreenCastViewerActivity.isActive()) {
+            T.s(R.string.screen_cast_viewing_active);
+            return;
+        }
+        if (ScreenCastControlRequester.isRequesting()) {
+            T.s(R.string.screen_cast_control_request_waiting);
+            return;
+        }
+        if (LANService.getInstance() == null) {
+            T.s(R.string.lan_not_device);
+            return;
+        }
+        DeviceSelectDialog dialog = new DeviceSelectDialog(this);
+        dialog.setTitle(getString(R.string.screen_cast_select_title));
+        dialog.setShowAllDevices(false);
+        dialog.setOnDeviceSelect(device -> {
+            if (device == null || device.getDevIP() == null) {
+                T.s(R.string.screen_cast_no_target);
+                return;
+            }
+            ScreenCastControlRequester.start(this, device);
+        });
+        dialog.show();
+    }
+
     private void setSearchFileTypes() {
         Config.SEARCH_FLAG =
                 JSONArray.parseObject(
@@ -1210,6 +1242,9 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 break;
             case R.id.menu_screen_cast:
                 ScreenCaptureActivity.start(this);
+                break;
+            case R.id.menu_cast_to_device:
+                selectCastTarget();
                 break;
 //            case R.id.menu_acquire_advanced_version:
 //                T.s("敬请期待。。。。");

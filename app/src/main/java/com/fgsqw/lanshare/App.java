@@ -22,6 +22,14 @@ public class App extends Application {
 
     public static App app;
 
+    /** 已 start 但未 stop 的 Activity 数：判断应用是否在前台 */
+    private static volatile int foregroundActivities;
+
+    /** Android 10+ 限制后台启动 Activity，接收端拉起观看页前要先看这个 */
+    public static boolean isForeground() {
+        return foregroundActivities > 0;
+    }
+
     public static App getInstance() {
         return app;
     }
@@ -89,6 +97,37 @@ public class App extends Application {
             AppCompatDelegate.setDefaultNightMode(themeMode);
         }
         app = this;
+        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityStarted(android.app.Activity activity) {
+                foregroundActivities++;
+            }
+
+            @Override
+            public void onActivityStopped(android.app.Activity activity) {
+                foregroundActivities = Math.max(0, foregroundActivities - 1);
+            }
+
+            @Override
+            public void onActivityCreated(android.app.Activity activity, android.os.Bundle savedInstanceState) {
+            }
+
+            @Override
+            public void onActivityResumed(android.app.Activity activity) {
+            }
+
+            @Override
+            public void onActivityPaused(android.app.Activity activity) {
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(android.app.Activity activity, android.os.Bundle outState) {
+            }
+
+            @Override
+            public void onActivityDestroyed(android.app.Activity activity) {
+            }
+        });
     }
 
 

@@ -100,7 +100,13 @@ public final class ScreenAudioCapture {
                         .build();
         int minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-        int bufferSize = Math.max(minBuffer * 2, SAMPLE_RATE / 5 * 4);
+        // 旧值 Math.max(minBuffer*2, SAMPLE_RATE/5*4) 下限就是 38400B = 200ms 音频，
+        // 光采集缓冲就比整条视频链路的端到端延迟还大，声音必然落后画面。
+        // 实时流只要够一次系统调度即可：以一帧 AAC 对应的 4096B 为单位，留 2 帧余量，
+        // 但不小于系统要求的最小缓冲，避免 underrun。
+        int bufferSize = Math.max(minBuffer, READ_BYTES * 2);
+        android.util.Log.d("ScreenAudioCapture", "recorder minBuffer=" + minBuffer
+                + " bufferSize=" + bufferSize + " (" + (bufferSize * 1000L / (SAMPLE_RATE * 4)) + "ms)");
         record = new AudioRecord.Builder()
                 .setAudioPlaybackCaptureConfig(config)
                 .setAudioFormat(new AudioFormat.Builder()

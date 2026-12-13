@@ -12,6 +12,7 @@ import android.graphics.Path;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.annotation.TargetApi;
 
 import androidx.core.app.NotificationCompat;
@@ -21,6 +22,7 @@ import com.alibaba.fastjson.JSONObject;
 import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.activity.ScreenControlActivity;
+import com.fgsqw.lanshare.stream.ScreenCastSender;
 import com.fgsqw.lanshare.stream.StreamManager;
 
 import java.util.HashMap;
@@ -42,6 +44,9 @@ public final class TouchController {
 
     private static final String CHANNEL_ID = "screen_control_alert";
     private static final int NOTIFICATION_ID = 0x5C80;
+    /** 软件内投屏的反向控制申请通知：发送端在后台时用它绕过后台 Activity 启动限制 */
+    private static final String CAST_REQUEST_CHANNEL = "screen_control_cast_request";
+    private static final int CAST_REQUEST_NOTIFICATION_ID = 0x5C81;
 
     private static final int MAX_POINTERS = 5;
     private static final int MAX_PATH_POINTS = 256;
@@ -54,6 +59,17 @@ public final class TouchController {
     private volatile boolean controlEnabled;
     private volatile boolean pendingEnable;
     private volatile boolean listenerRegistered;
+    /** 软件内投屏反向控制的申请节流：一次手势会连发几十个 TOUCH 帧，不能反复弹确认页 */
+    private volatile long lastCastRequestAt;
+    private static final long CAST_REQUEST_INTERVAL_MS = 5_000L;
+    /** 用户在确认页点过"允许"：跨会话记住，避免每轮投屏都重新开一次无障碍 */
+    private static final String PREF_CAST_CONTROL_GRANTED = "cast_control_granted";
+    /** 用户主动停止过远程控制：优先于授权标记，直到再次点"允许" */
+    private static final String PREF_CAST_CONTROL_REVOKED = "cast_control_revoked";
+    /** enabled_accessibility_services 里可能出现的两种组件名写法 */
+    private static final String A11Y_SHORT = "com.fgsqw.lanshare/.service.ScreenControlService";
+    private static final String A11Y_FULL =
+            "com.fgsqw.lanshare/com.fgsqw.lanshare.service.ScreenControlService";
 
     // 实时手势：每根手指维护一条 stroke 链，按下保持、移动续接、抬手松开。
     // 同一时刻只允许一个 gesture 在飞行，避免系统拒绝续接。
@@ -100,7 +116,9 @@ public final class TouchController {
                 || StreamManager.STATUS_IDLE.equals(status))) {
             Context context = App.getInstance();
             if (context != null) {
-                disable(context);
+                // 只是本轮投屏结束，不是用户主动撤销控制：
+                // 不清除已授予的标记，下轮会话自动恢复，不用再开一次无障碍
+                endSession(context);
             }
         }
     };
@@ -124,8 +142,111 @@ public final class TouchController {
         return controlEnabled;
     }
 
+    /** 服务实例是否真的绑上了（能注入手势） */
     public boolean isAccessibilityConnected() {
         return ScreenControlService.isConnected();
+    }
+
+    /**
+     * 系统设置里是否已经开启了本应用的无障碍服务。
+     * <p>这是"一次性开启"的真实依据：无障碍开关存在 Settings.Secure，进程被杀、
+     * 应用重装、投屏会话重启都不会让进程内的 {@code ScreenControlService.instance} 立刻恢复，
+     * 但系统开关始终还在。只靠 instance 判定会把用户反复甩到系统设置页。</p>
+     */
+    public static boolean isSystemAccessibilityEnabled(Context context) {
+        if (context == null) {
+            return false;
+        }
+        // 官方公开 API，普通应用可查；Android 17 上直接读 Settings.Secure 可能拿不到值
+        try {
+            android.view.accessibility.AccessibilityManager am =
+                    (android.view.accessibility.AccessibilityManager)
+                            context.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            if (am != null) {
+                java.util.List<android.accessibilityservice.AccessibilityServiceInfo> list =
+                        am.getEnabledAccessibilityServiceList(
+                                android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+                if (list != null) {
+                    for (android.accessibilityservice.AccessibilityServiceInfo info : list) {
+                        android.content.pm.ResolveInfo ri = info.getResolveInfo();
+                        if (ri != null && ri.serviceInfo != null
+                                && "com.fgsqw.lanshare".equals(ri.serviceInfo.packageName)
+                                && "com.fgsqw.lanshare.service.ScreenControlService"
+                                        .equals(ri.serviceInfo.name)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        // 兜底：低版本或 ROM 不返回列表时读 Secure 字符串
+        try {
+            String enabled = Settings.Secure.getString(context.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled != null) {
+                for (String item : enabled.split(":")) {
+                    String s = item.trim();
+                    if (A11Y_SHORT.equalsIgnoreCase(s) || A11Y_FULL.equalsIgnoreCase(s)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private volatile long a11yDiagAt;
+
+    /** 是否已具备控制能力：服务已绑定，或系统已开启只等重绑 */
+    public boolean isAccessibilityReady() {
+        boolean bound = ScreenControlService.isConnected();
+        boolean systemOn = isSystemAccessibilityEnabled(App.getInstance());
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - a11yDiagAt >= 3000L) {
+            a11yDiagAt = now;
+            android.util.Log.d("TouchController", "a11y ready bound=" + bound
+                    + " systemOn=" + systemOn + " granted=" + castControlGranted());
+        }
+        return bound || systemOn;
+    }
+
+    /**
+     * 是否已获得跨会话授权。用户在系统设置里手动打开 LANShare 无障碍服务本身就是
+     * 一次明确授权（系统会弹风险提示），所以系统开关开着即视为已授权，装新版 / 进程
+     * 重启后不必再点一次"允许"。用户主动停止过则以此标记为准。
+     */
+    private boolean castControlGranted() {
+        if (App.getInstance() == null) {
+            return false;
+        }
+        if (App.getPrefUtil().getBoolean(PREF_CAST_CONTROL_REVOKED, false)) {
+            return false;
+        }
+        return App.getPrefUtil().getBoolean(PREF_CAST_CONTROL_GRANTED, false)
+                || isSystemAccessibilityEnabled(App.getInstance());
+    }
+
+    private void setCastControlGranted(boolean granted) {
+        if (App.getInstance() != null) {
+            App.getPrefUtil().saveBoolean(PREF_CAST_CONTROL_GRANTED, granted);
+            App.getPrefUtil().saveBoolean(PREF_CAST_CONTROL_REVOKED, !granted);
+        }
+    }
+
+    /** 结束一轮投屏：收掉手势和状态，但保留"用户已授权"这一事实 */
+    private void endSession(Context context) {
+        resetLiveGestures();
+        controlEnabled = false;
+        StreamManager.getScreen().setControlEnabled(false);
+        cancelNotification(context);
+    }
+
+    private void enableNow(Context context) {
+        controlEnabled = true;
+        StreamManager.getScreen().setControlEnabled(true);
+        showNotification(context);
     }
 
     /**
@@ -149,8 +270,120 @@ public final class TouchController {
         context.startActivity(intent);
     }
 
+    /**
+     * 软件内投屏的反向控制申请：接收端一开始触摸画面就调用。
+     * <p>网页端是用户在页面上主动点"开启控制"才走 {@link #requestEnable(Context)}；
+     * 应用内观看页没有这个按钮，只能由第一个触摸帧触发。这里复用同一个确认页和
+     * 无障碍设置流程，成功后 {@link #onAccessibilityConnected()} 会自动置位
+     * {@code controlEnabled}，后续触摸就能被 {@link #handleCastTouch} 注入。</p>
+     */
+    public void requestCastControl(Context context) {
+        if (controlEnabled || pendingEnable || context == null) {
+            android.util.Log.d("TouchController", "cast control request skipped enabled="
+                    + controlEnabled + " pending=" + pendingEnable
+                    + " ctx=" + (context != null));
+            return;
+        }
+        // 系统里已经开启过一次且用户授权过：直接恢复，不再弹确认页、不再甩设置页。
+        // 服务尚未重绑时 handleCastTouch 会自然跳过几帧，onServiceConnected 到达即恢复。
+        if (castControlGranted() && isSystemAccessibilityEnabled(context)) {
+            enableNow(context);
+            android.util.Log.d("TouchController",
+                    "cast control auto resumed from system accessibility setting");
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastCastRequestAt < CAST_REQUEST_INTERVAL_MS) {
+            android.util.Log.d("TouchController", "cast control request throttled");
+            return;
+        }
+        lastCastRequestAt = now;
+        ensureListener();
+        // 只有软件内投屏会话的 TOUCH 帧会走到这里，此时投屏必然在进行中。
+        // 不再依赖 StreamManager.isCapturing()：那是网页端 fMP4 状态机，
+        // 与直连会话不是一回事，某些时序下它还没置位会让申请被静默吞掉。
+        Intent intent = new Intent(context, ScreenControlActivity.class);
+        intent.putExtra(ScreenControlActivity.EXTRA_CAST_CONTROL, true);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // 应用在前台时直接弹确认页，零额外步骤
+        if (App.isForeground()) {
+            try {
+                context.startActivity(intent);
+                android.util.Log.d("TouchController", "cast control request raised");
+                return;
+            } catch (Exception e) {
+                android.util.Log.w("TouchController", "cast control request failed: " + e);
+            }
+        }
+        // 发送端很可能在刷视频/看别的应用（本机不在前台）：Android 10+ 会直接吞掉
+        // 后台 startActivity（BAL_BLOCK）。用高优先级通知兜底：亮屏弹 heads-up，
+        // 并常驻通知栏供随时点进确认页。
+        showCastRequestNotification(context, intent);
+        try {
+            context.startActivity(intent);
+            android.util.Log.d("TouchController", "cast control request retried after notification");
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void showCastRequestNotification(Context context, Intent intent) {
+        try {
+            NotificationManager manager = (NotificationManager)
+                    context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel channel = new NotificationChannel(CAST_REQUEST_CHANNEL,
+                        App.getResString(R.string.screen_control_cast_request_channel),
+                        NotificationManager.IMPORTANCE_HIGH);
+                channel.setDescription(
+                        App.getResString(R.string.screen_control_cast_request_notification_text));
+                manager.createNotificationChannel(channel);
+            }
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getActivity(context,
+                    CAST_REQUEST_NOTIFICATION_ID, intent, flags);
+            Notification notification = new NotificationCompat.Builder(context, CAST_REQUEST_CHANNEL)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(App.getResString(
+                            R.string.screen_control_cast_request_notification_title))
+                    .setContentText(App.getResString(
+                            R.string.screen_control_cast_request_notification_text))
+                    .setPriority(NotificationCompat.PRIORITY_MAX)
+                    .setContentIntent(pi)
+                    // 不用 setFullScreenIntent：部分 ROM 的 USE_FULL_SCREEN_INTENT 是 ignore，
+                    // 通知会被打上 FSI_REQUESTED_BUT_DENIED 只闪一下横幅、下拉栏里找不到，
+                    // 用户错过就没入口了。高优先级普通通知亮屏弹 heads-up 且常驻通知栏。
+                    .setAutoCancel(true)
+                    .setTimeoutAfter(300_000)
+                    .build();
+            manager.notify(CAST_REQUEST_NOTIFICATION_ID, notification);
+            android.util.Log.d("TouchController", "cast control request notification posted");
+        } catch (Throwable e) {
+            android.util.Log.w("TouchController", "cast control notification failed: " + e);
+        }
+    }
+
+    /** 确认页起来后收掉申请通知，避免用户再点一次又弹一层 */
+    public static void cancelCastRequest(Context context) {
+        try {
+            NotificationManager manager = (NotificationManager)
+                    context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) {
+                manager.cancel(CAST_REQUEST_NOTIFICATION_ID);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void disable(Context context) {
         pendingEnable = false;
+        // 用户主动停止：撤销跨会话授权，下次要重新确认
+        setCastControlGranted(false);
         resetLiveGestures();
         if (controlEnabled) {
             controlEnabled = false;
@@ -167,16 +400,23 @@ public final class TouchController {
      */
     public void confirmEnable(Context context) {
         pendingEnable = false;
+        // 用户点过"允许"，记到偏好里：系统无障碍只需开这一次，后续会话自动恢复
+        setCastControlGranted(true);
         if (!ScreenControlService.isConnected()) {
             pendingEnable = true;
-            Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
+            if (!isSystemAccessibilityEnabled(context)) {
+                // 只有系统里确实没开，才需要去设置页；否则只是进程重启后服务还没重绑，
+                // 等 onServiceConnected() 自动完成，不要把用户反复甩到系统设置
+                Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+            } else {
+                android.util.Log.d("TouchController",
+                        "accessibility already enabled, waiting for service rebind");
+            }
             return;
         }
-        controlEnabled = true;
-        StreamManager.getScreen().setControlEnabled(true);
-        showNotification(context);
+        enableNow(context);
     }
 
     public void cancelRequest() {
@@ -189,14 +429,15 @@ public final class TouchController {
         if (context == null) {
             return;
         }
-        if (pendingEnable && !controlEnabled) {
+        boolean systemOn = isSystemAccessibilityEnabled(context);
+        if ((pendingEnable || (castControlGranted() && systemOn)) && !controlEnabled) {
             pendingEnable = false;
-            controlEnabled = true;
-            StreamManager.getScreen().setControlEnabled(true);
-            showNotification(context);
+            enableNow(context);
         } else if (!controlEnabled) {
             StreamManager.getScreen().setControlEnabled(false);
         }
+        // 被控方可能在同意投屏后才去开无障碍，状态要立刻同步给发起方
+        ScreenCastSender.pushControlStatus();
     }
 
     void onAccessibilityDisconnected() {
@@ -207,6 +448,7 @@ public final class TouchController {
             StreamManager.getScreen().setControlEnabled(false);
             cancelNotification(context);
         }
+        ScreenCastSender.pushControlStatus();
     }
 
     /**
@@ -228,6 +470,25 @@ public final class TouchController {
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             // 老系统不支持续接，网页端会退回一次性发送，这里直接忽略流式包
+            return;
+        }
+        handleLiveTouch(data, phase);
+    }
+
+    /**
+     * 软件内投屏的触控：接收端是通过 V5 握手 + 用户在本机主动选择投屏才接进来的，
+     * 不再走网页那套开关，但仍要求无障碍服务已连接，否则注入无效。
+     */
+    public void handleCastTouch(JSONObject data) {
+        if (data == null || !isAccessibilityConnected()) {
+            return;
+        }
+        String phase = data.getString("phase");
+        if (phase == null || phase.isEmpty()) {
+            handleLegacyTouch(data);
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return;
         }
         handleLiveTouch(data, phase);
@@ -576,5 +837,10 @@ public final class TouchController {
         }
         liveFingers.clear();
         liveDispatching = false;
+    }
+
+    /** 软件内投屏结束时调用：抬起残留手指，不触碰网页那套控制开关。 */
+    public void resetCastGestures() {
+        resetLiveGestures();
     }
 }
