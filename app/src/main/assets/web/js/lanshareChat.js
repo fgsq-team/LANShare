@@ -227,13 +227,20 @@ var heartbeatTimer = null;
 var reconnectTimer = null;
 var isReconnecting = false;
 
+// 顶部常驻的连接状态图标：断连不再用全屏遮罩挡住操作
+function setConnStatus(ok) {
+    var $badge = $('#connStatus');
+    $badge.toggleClass('connected', !!ok);
+    $badge.find('.conn-text').text(ok ? '已连接' : '已断开');
+}
+
 function startHeartbeat() {
     stopHeartbeat();
     heartbeatTimer = setInterval(function () {
         if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({cmd: PING}));
         }
-    }, 30000);
+    }, 20000);
 }
 
 function stopHeartbeat() {
@@ -266,7 +273,7 @@ function initWS() {
             }
             lightyear.notify('已重新连接成功', 'success', 1500);
         }
-        $('#notConnectedModal').modal('hide');
+        setConnStatus(true);
     };
 
     ws.onmessage = function (event) {
@@ -318,10 +325,10 @@ function initWS() {
     ws.onclose = function () {
         connected = false;
         stopHeartbeat();
+        setConnStatus(false);
         if (!isReconnecting) {
             isReconnecting = true;
             lightyear.notify('与客户端连接断开，正在尝试重连...', 'danger', 2000);
-            $('#notConnectedModal').modal({backdrop: 'static', show: true});
         }
         scheduleReconnect();
     };
@@ -329,6 +336,7 @@ function initWS() {
     ws.onerror = function () {
         connected = false;
         stopHeartbeat();
+        setConnStatus(false);
     };
 }
 

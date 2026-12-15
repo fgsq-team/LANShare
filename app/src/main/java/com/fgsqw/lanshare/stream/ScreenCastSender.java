@@ -11,6 +11,7 @@ import com.fgsqw.lanshare.service.CustomDataOutputStream;
 import com.fgsqw.lanshare.service.ScreenCaptureService;
 import com.fgsqw.lanshare.service.TouchController;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.net.Socket;
@@ -53,6 +54,8 @@ public final class ScreenCastSender {
     private static final int BATCH_MAX_BYTES = 512 * 1024;
     /** 请求关键帧的限流间隔：编码器抖动时别把请求刷爆 */
     private static final long KEY_REQUEST_INTERVAL_MS = 500;
+    /** 反向帧上限：触摸 JSON 只有一两百字节，超过这个数就是协议错位，直接断开会话 */
+    private static final int MAX_CONTROL_FRAME = 64 * 1024;
 
     private static volatile ScreenCastSender current;
 
@@ -77,6 +80,9 @@ public final class ScreenCastSender {
 
     private Thread sendThread;
     private Thread reader;
+    /** 反向帧的帧头 / 载荷复用缓冲：触摸帧 60~120Hz，每帧新建只会喂给 GC */
+    private final byte[] header = new byte[8];
+    private byte[] controlPayload = new byte[256];
 
     private int droppedSinceLog;
     private int sentFrames;
@@ -176,9 +182,9 @@ public final class ScreenCastSender {
     /**
      * 被控方同意后由 V5 服务线程调用：直接接管已经完成握手和确认的连接。
      * 推流端自己不再建连；录屏授权由 begin() 拉起系统界面让用户确认。
+     * <p>流由本类自己按方向包装，调用方只需要给出 socket。</p>
      */
-    public static void startAccepted(Device controller, Socket socket,
-                                     CustomDataInputStream in) throws IOException {
+    public static void startAccepted(Device controller, Socket socket) throws IOException {
         if (current != null) {
             com.fgsqw.lanshare.toast.T.s("正在投屏中，请先停止");
             socket.close();
@@ -187,7 +193,13 @@ public final class ScreenCastSender {
         // 批量发送靠这层缓冲合并小写入；flush 由发送线程一批一次
         CustomDataOutputStream out = new CustomDataOutputStream(
                 new BufferedOutputStream(socket.getOutputStream(), 256 * 1024));
-        ScreenCastSender sender = new ScreenCastSender(controller, socket, in, out);
+        // 反向的控制通道（触摸帧）也必须缓冲：CustomDataInputStream.readInt 是逐字节读，
+        // 裸 socket 流上一个触摸帧光读帧头就要 8 次 recv，100Hz × 三指时收包线程
+        // 自己被 syscall 拖慢，内核收窗收缩，触摸就会在观看端队列里堆积成"延迟涌出"。
+        // CustomDataInputStream 自己不留预读数据，所以在这里换一层包装是安全的。
+        CustomDataInputStream controlIn = new CustomDataInputStream(
+                new BufferedInputStream(socket.getInputStream(), 16 * 1024));
+        ScreenCastSender sender = new ScreenCastSender(controller, socket, controlIn, out);
         current = sender;
         sender.begin();
     }
@@ -205,11 +217,18 @@ public final class ScreenCastSender {
         reader.setDaemon(true);
         reader.start();
 
-        // 会话一建立就把控制状态告诉对端，观看页能提前提示"需要对方开启无障碍服务"
-        sendControlStatus(TouchController.get().isAccessibilityReady());
-        // 录屏授权必须由用户在系统界面手动确认，这里只负责把授权页拉起来
+        // 会话一建立就把控制状态告诉对端。只在"已经能控制"时主动报：刚连上还不能控制是
+        // 常态（要等对方真的开始触摸才申请），这时候推一条 false 只会让观看端误报"对方
+        // 没开无障碍"，白闪一条提示。
+        if (TouchController.get().isControlActive()) {
+            sendControlStatus(true);
+        }
+        // 录屏授权：上一次会话若还在保活窗口内，直接复用那条 MediaProjection，
+        // 用户不用再点一次系统弹窗；否则拉起授权页由用户手动确认。
         Context context = App.getInstance();
-        if (context != null) {
+        if (context != null && ScreenCaptureService.resume(context, true)) {
+            android.util.Log.d("ScreenCastSender", "reuse idle media projection");
+        } else if (context != null) {
             com.fgsqw.lanshare.activity.ScreenCaptureActivity.start(context, true);
         }
     }
@@ -373,13 +392,14 @@ public final class ScreenCastSender {
     // ==================== 反向控制 ====================
 
     /**
-     * 无障碍服务连上/断开后，由 TouchController 通知观看端刷新“能否控制”提示。
-     * 被控方在同意之后才去开无障碍，状态翻转必须同步过去。
+     * 控制状态变化后推给观看端（开关翻转、服务绑定/解绑、会话结束）。
+     * <p>报的是"此刻能不能被控制"，不是"有没有这个能力"：用户点了停止之后能力还在，
+     * 但观看端必须知道手指已经不会被注入了。</p>
      */
     public static void pushControlStatus() {
         ScreenCastSender sender = current;
         if (sender != null) {
-            sender.sendControlStatus(TouchController.get().isAccessibilityReady());
+            sender.sendControlStatus(TouchController.get().isControlActive());
         }
     }
 
@@ -395,6 +415,9 @@ public final class ScreenCastSender {
         }
         JSONObject json = new JSONObject();
         json.put("enabled", enabled);
+        // 本机输入模型：安卓没有光标，观看端据此知道该走"手指=触摸"，不要给鼠标指针那一档。
+        // 与网页状态帧（StreamManager.sendStatus 的 input 字段）同名同值。
+        json.put("input", "touch");
         byte[] payload = json.toJSONString().getBytes(StandardCharsets.UTF_8);
         enqueue(new Frame(ScreenCastProtocol.TYPE_CONTROL_STATUS, payload, false));
     }
@@ -402,32 +425,64 @@ public final class ScreenCastSender {
     private void readLoop() {
         try {
             while (running) {
-                int type = in.readInt();
-                int length = in.readInt();
-                if (length < 0 || length > 1024 * 1024) {
+                // 帧头一次读满 8 字节：CustomDataInputStream.readInt 是逐字节的，
+                // 在触摸帧这个频率上没必要为它掏 8 次系统调用
+                readFully(in, header, header.length);
+                int type = bigEndianInt(header, 0);
+                int length = bigEndianInt(header, 4);
+                if (length < 0 || length > MAX_CONTROL_FRAME) {
                     break;
                 }
-                byte[] payload = new byte[length];
-                readFully(in, payload);
+                if (controlPayload.length < length) {
+                    controlPayload = new byte[Math.max(length, controlPayload.length * 2)];
+                }
+                readFully(in, controlPayload, length);
                 if (type == ScreenCastProtocol.TYPE_TOUCH && length > 0) {
                     TouchController tc = TouchController.get();
-                    if (!tc.isAccessibilityReady()) {
-                        // 现在本机是被控方：只有对方真的开始触摸时才申请无障碍，
-                        // 申请弹窗也只会出现在被控方，不会再让发起方去请求对方控制自己。
-                        Context context = App.getInstance();
-                        if (context != null) {
-                            tc.requestCastControl(context);
+                    // 收包线程在触摸帧上是 60~120Hz，这里绝不能有跨进程调用：
+                    // isControlActive 是纯内存判断，requestCastControl 只在还没就绪时才会
+                    // 去查系统无障碍设置（内部自带节流和冷静期），就绪后直接短路。
+                    // 它同时返回"现在能不能注入"，状态帧就照这个如实回推。
+                    boolean active = tc.isControlActive()
+                            || tc.requestCastControl(App.getInstance());
+                    sendControlStatus(active);
+                    if (active) {
+                        try {
+                            tc.handleCastTouch(JSONObject.parseObject(
+                                    new String(controlPayload, 0, length, StandardCharsets.UTF_8)));
+                        } catch (Exception ignored) {
                         }
                     }
-                    sendControlStatus(tc.isAccessibilityReady());
-                    try {
-                        tc.handleCastTouch(
-                                JSONObject.parseObject(new String(payload, StandardCharsets.UTF_8)));
-                    } catch (Exception ignored) {
+                } else if (type == ScreenCastProtocol.TYPE_KEY && length > 0) {
+                    // 金刚键和触摸走同一个开关：没无障碍时按键同样该被挡掉，
+                    // 并把真实状态推回对端，免得点了没反应还不知道为什么
+                    TouchController tc = TouchController.get();
+                    boolean active = tc.isControlActive()
+                            || tc.requestCastControl(App.getInstance());
+                    sendControlStatus(active);
+                    if (active) {
+                        try {
+                            tc.handleKey(JSONObject.parseObject(
+                                            new String(controlPayload, 0, length, StandardCharsets.UTF_8))
+                                    .getString("key"));
+                        } catch (Exception ignored) {
+                        }
                     }
                 } else if (type == ScreenCastProtocol.TYPE_KEY_FRAME_REQUEST) {
                     // 对端漏帧：立刻给它一个 IDR，别让它干等自然关键帧
                     StreamManager.getScreen().requestSyncFrame();
+                } else if (type == ScreenCastProtocol.TYPE_AUDIO_MUTE && length > 0) {
+                    // 对端点了静音：停掉系统内录与 AAC 编码，省 128kbps 上行和一颗常驻编码器。
+                    // 重新打开走 applyAudio 那条幂等路径，它会再发一次 TYPE_AUDIO_CONFIG，
+                    // 对端拿新的 AudioSpecificConfig 重建解码器。
+                    try {
+                        boolean on = JSONObject.parseObject(
+                                        new String(controlPayload, 0, length, StandardCharsets.UTF_8))
+                                .getBooleanValue("enabled");
+                        ScreenCaptureService.setAudio(App.getInstance(), on);
+                        android.util.Log.d("ScreenCastSender", "audio by peer on=" + on);
+                    } catch (Exception ignored) {
+                    }
                 } else if (type == ScreenCastProtocol.TYPE_STOP) {
                     break;
                 }
@@ -437,15 +492,22 @@ public final class ScreenCastSender {
         close(false);
     }
 
-    private static void readFully(java.io.InputStream in, byte[] target) throws IOException {
+    private static void readFully(java.io.InputStream in, byte[] target, int length)
+            throws IOException {
         int offset = 0;
-        while (offset < target.length) {
-            int read = in.read(target, offset, target.length - offset);
+        while (offset < length) {
+            int read = in.read(target, offset, length - offset);
             if (read < 0) {
                 throw new IOException("EOF");
             }
             offset += read;
         }
+    }
+
+    /** 协议里的 int 是 DataOutputStream.writeInt 的大端序 */
+    private static int bigEndianInt(byte[] b, int at) {
+        return ((b[at] & 0xff) << 24) | ((b[at + 1] & 0xff) << 16)
+                | ((b[at + 2] & 0xff) << 8) | (b[at + 3] & 0xff);
     }
 
     /**
@@ -492,7 +554,8 @@ public final class ScreenCastSender {
             current = null;
             Context context = App.getInstance();
             if (context != null) {
-                ScreenCaptureService.stop(context);
+                // 会话结束不等于用户不要再投：是否保留录屏授权由保活设置决定
+                ScreenCaptureService.releaseSession(context);
             }
         }
     }

@@ -20,14 +20,19 @@ import com.fgsqw.lanshare.config.Config;
 import com.fgsqw.lanshare.config.PreConfig;
 import com.fgsqw.lanshare.dialog.EditTextDialog;
 import com.fgsqw.lanshare.dialog.InfoDialog;
+import com.fgsqw.lanshare.input.RemoteKeyboard;
 import com.fgsqw.lanshare.service.LANService;
+import com.fgsqw.lanshare.service.discovery.DiscoveryMode;
 import com.fgsqw.lanshare.toast.T;
 import com.fgsqw.lanshare.utils.AESUtils;
+import com.fgsqw.lanshare.utils.CastAuth;
 import com.fgsqw.lanshare.utils.LLog;
 import com.fgsqw.lanshare.utils.PermissionsUtils;
 import com.fgsqw.lanshare.utils.PrefUtil;
 import com.fgsqw.lanshare.utils.ThreadUtils;
 import com.fgsqw.lanshare.web.LHttpServer;
+
+import java.util.List;
 
 public class SettingActivity extends BaseActivity implements View.OnClickListener, CompoundButton.OnCheckedChangeListener,
         SeekBar.OnSeekBarChangeListener {
@@ -60,6 +65,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     LinearLayout setting_save_files_path;
     LinearLayout setting_default_select_only_one_device;
     LinearLayout setting_theme; // 添加主题设置项
+    LinearLayout setting_discovery_mode; // 设备搜索模式
+    LinearLayout setting_cast_keep_alive; // 被控方录屏授权保活时长
+    LinearLayout setting_cast_trust; // 免确认投屏的设备白名单
+    LinearLayout setting_remote_keyboard; // 远程键盘（输入法）通道
 
     Switch setting_not_recv_dialog_switch;
     Switch setting_open_media_switch;
@@ -90,6 +99,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     TextView tv_udp_port;
     TextView setting_activity_top_margin_num;
     TextView tv_theme; // 添加主题显示文本
+    TextView tv_discovery_mode; // 设备搜索模式显示文本
+    TextView tv_cast_keep_alive;
+    TextView tv_cast_trust;
+    TextView tv_remote_keyboard;
 
     PrefUtil prefUtil;
     boolean portUpdate = false;
@@ -131,6 +144,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_media_sync = bind(R.id.setting_media_sync);
         setting_default_select_only_one_device = bind(R.id.setting_default_select_only_one_device);
         setting_theme = bind(R.id.setting_theme); // 绑定主题设置项
+        setting_discovery_mode = bind(R.id.setting_discovery_mode);
+        setting_cast_keep_alive = bind(R.id.setting_cast_keep_alive);
+        setting_cast_trust = bind(R.id.setting_cast_trust);
+        setting_remote_keyboard = bind(R.id.setting_remote_keyboard);
 
         setting_not_recv_dialog_switch = bind(R.id.setting_not_recv_dialog_switch);
         setting_open_media_switch = bind(R.id.setting_open_media_switch);
@@ -160,6 +177,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         tv_tcp_port = bind(R.id.tv_tcp_port);
         tv_udp_port = bind(R.id.tv_udp_port);
         tv_theme = bind(R.id.tv_theme); // 绑定主题显示文本
+        tv_discovery_mode = bind(R.id.tv_discovery_mode);
+        tv_cast_keep_alive = bind(R.id.tv_cast_keep_alive);
+        tv_cast_trust = bind(R.id.tv_cast_trust);
+        tv_remote_keyboard = bind(R.id.tv_remote_keyboard);
 
         setting_activity_top_margin_num = bind(R.id.setting_activity_top_margin_num);
 
@@ -189,6 +210,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_media_sync.setOnClickListener(this);
         setting_default_select_only_one_device.setOnClickListener(this);
         setting_theme.setOnClickListener(this); // 设置主题项点击监听
+        setting_discovery_mode.setOnClickListener(this);
+        setting_cast_keep_alive.setOnClickListener(this);
+        setting_cast_trust.setOnClickListener(this);
+        setting_remote_keyboard.setOnClickListener(this);
 
         setting_not_recv_dialog_switch.setOnCheckedChangeListener(this);
         setting_open_media_switch.setOnCheckedChangeListener(this);
@@ -243,6 +268,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                 tv_theme.setText(R.string.follow_system);
                 break;
         }
+        tv_discovery_mode.setText(discoveryModeLabel(DiscoveryMode.read(this)));
+        tv_cast_keep_alive.setText(castKeepAliveLabel(CastAuth.keepAliveMinutes(this)));
+        tv_cast_trust.setText(castTrustLabel());
+        refreshKeyboardState();
         setting_not_recv_dialog_switch.setChecked(prefUtil.getBoolean(PreConfig.NOT_RECV_DIALOG, true));
         setting_open_media_switch.setChecked(prefUtil.getBoolean(PreConfig.POEN_MEDIA_PLAYER, true));
         setting_media_select_model_switch.setChecked(prefUtil.getBoolean(PreConfig.MEDIA_SELECT_MODEL, false));
@@ -270,6 +299,25 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_activity_top_margin_num.setText(String.valueOf(setting_activity_top_margin_seekbar.getProgress()));
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 从系统输入法设置回来时，通道可能已经变了
+        refreshKeyboardState();
+    }
+
+    /** 远程键盘当前能做到什么程度，决定这行该提示用户做什么 */
+    private void refreshKeyboardState() {
+        String channel = RemoteKeyboard.status(this);
+        if (RemoteKeyboard.CHANNEL_IME.equals(channel)) {
+            tv_remote_keyboard.setText(R.string.kb_channel_ime);
+        } else if (RemoteKeyboard.CHANNEL_NODE.equals(channel)) {
+            tv_remote_keyboard.setText(R.string.kb_channel_node);
+        } else {
+            tv_remote_keyboard.setText(R.string.kb_channel_none);
+        }
+    }
+
     @SuppressLint("NonConstantResourceId")
     @Override
     public void onClick(View v) {
@@ -280,6 +328,31 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
             }
             case R.id.setting_theme: {
                 showThemeSelectDialog();
+                break;
+            }
+            case R.id.setting_discovery_mode: {
+                showDiscoveryModeDialog();
+                break;
+            }
+            case R.id.setting_cast_keep_alive: {
+                showCastKeepAliveDialog();
+                break;
+            }
+            case R.id.setting_cast_trust: {
+                showCastTrustDialog();
+                break;
+            }
+            case R.id.setting_remote_keyboard: {
+                if (RemoteKeyboard.isImeSelected(this)) {
+                    RemoteKeyboard.showKeyboardPicker(this);
+                } else {
+                    // 没在系统里启用的输入法不会出现在选择器里，得先去输入法设置里勾上
+                    try {
+                        startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+                    } catch (Exception ignored) {
+                        T.s(R.string.kb_channel_none);
+                    }
+                }
                 break;
             }
             case R.id.setting_dev_name: {
@@ -623,6 +696,130 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         if (seekBar.getId() == R.id.setting_activity_top_margin_seekbar) {
             prefUtil.saveInt(PreConfig.ACTIVITY_TOP_MARGIN, seekBar.getProgress());
         }
+    }
+
+    /** 模式值 -> 展示文案（顺序与对话框选项保持一致） */
+    private String discoveryModeLabel(int mode) {
+        switch (DiscoveryMode.normalize(mode)) {
+            case DiscoveryMode.UDP:
+                return getString(R.string.discovery_mode_udp);
+            case DiscoveryMode.MDNS:
+                return getString(R.string.discovery_mode_mdns);
+            default:
+                return getString(R.string.discovery_mode_hybrid);
+        }
+    }
+
+    /** 显示设备搜索模式选择对话框，切换后立即让服务生效 */
+    private void showDiscoveryModeDialog() {
+        final String[] labels = {
+                getString(R.string.discovery_mode_udp),
+                getString(R.string.discovery_mode_mdns),
+                getString(R.string.discovery_mode_hybrid)
+        };
+        int current = DiscoveryMode.read(this);
+        int selected = current == DiscoveryMode.UDP ? 0
+                : (current == DiscoveryMode.MDNS ? 1 : 2);
+
+        InfoDialog dialog = new InfoDialog(this);
+        dialog.setTitle(R.string.setting_discovery_mode);
+        dialog.setSingleChoiceItems(labels, selected);
+        dialog.setLeftButtonText(getString(R.string.cancel));
+        dialog.setOnSingleChoiceListener(new InfoDialog.OnSingleChoiceListener() {
+            @Override
+            public void onConfirm(int which) {
+                int newMode = which == 0 ? DiscoveryMode.UDP
+                        : (which == 1 ? DiscoveryMode.MDNS : DiscoveryMode.HYBRID);
+                prefUtil.saveInt(PreConfig.DISCOVERY_MODE, newMode);
+                tv_discovery_mode.setText(labels[which]);
+                LANService service = LANService.getInstance();
+                if (service != null) {
+                    service.applyDiscoveryMode();
+                }
+            }
+
+            @Override
+            public void onCancel() {
+            }
+        });
+        dialog.show();
+    }
+
+    /** 投屏授权保活时长：决定一次投屏结束后，系统录屏授权还留着多久等重连 */
+    private void showCastKeepAliveDialog() {
+        final int[] options = CastAuth.KEEP_ALIVE_OPTIONS;
+        String[] labels = new String[options.length];
+        int selected = 0;
+        int current = CastAuth.keepAliveMinutes(this);
+        for (int i = 0; i < options.length; i++) {
+            labels[i] = castKeepAliveLabel(options[i]);
+            if (options[i] == current) {
+                selected = i;
+            }
+        }
+        InfoDialog dialog = new InfoDialog(this);
+        dialog.setTitle(R.string.setting_cast_keep_alive);
+        dialog.setSingleChoiceItems(labels, selected);
+        dialog.setLeftButtonText(getString(R.string.cancel));
+        dialog.setOnSingleChoiceListener(new InfoDialog.OnSingleChoiceListener() {
+            @Override
+            public void onConfirm(int which) {
+                CastAuth.setKeepAliveMinutes(SettingActivity.this, options[which]);
+                tv_cast_keep_alive.setText(castKeepAliveLabel(options[which]));
+            }
+
+            @Override
+            public void onCancel() {
+            }
+        });
+        dialog.show();
+    }
+
+    private String castKeepAliveLabel(int minutes) {
+        return minutes <= 0 ? getString(R.string.cast_keep_alive_off)
+                : getString(R.string.cast_keep_alive_minutes, minutes);
+    }
+
+    /** 免确认白名单：同意投屏时勾过「以后自动允许」的设备，点一台撤销，最后一条清空全部 */
+    private void showCastTrustDialog() {
+        final List<CastAuth.Entry> entries = CastAuth.list(this);
+        if (entries.isEmpty()) {
+            T.s(R.string.cast_trust_empty);
+            tv_cast_trust.setText(castTrustLabel());
+            return;
+        }
+        String[] items = new String[entries.size() + 1];
+        for (int i = 0; i < entries.size(); i++) {
+            CastAuth.Entry entry = entries.get(i);
+            String name = entry.name == null || entry.name.isEmpty()
+                    ? getString(R.string.screen_cast_control_request_unknown_device) : entry.name;
+            items[i] = name + " · " + getString(R.string.cast_trust_expire,
+                    (int) Math.max(1, (entry.expireAt - System.currentTimeMillis()) / 86_400_000L));
+        }
+        items[items.length - 1] = getString(R.string.cast_trust_clear_all);
+        final int clearIndex = items.length - 1;
+
+        InfoDialog dialog = new InfoDialog(this);
+        dialog.setTitle(R.string.setting_cast_trust);
+        dialog.setItems(items);
+        dialog.setOnItemClickListener(new InfoDialog.OnItemClickListener() {
+            @Override
+            public void onItemClick(int position) {
+                if (position == clearIndex) {
+                    CastAuth.clear(SettingActivity.this);
+                } else {
+                    CastAuth.revoke(SettingActivity.this, entries.get(position).uuid);
+                }
+                tv_cast_trust.setText(castTrustLabel());
+            }
+        });
+        dialog.show();
+    }
+
+    private String castTrustLabel() {
+        int count = CastAuth.list(this).size();
+        return count == 0 ? getString(R.string.cast_trust_none)
+                : getString(R.string.cast_trust_count, count);
     }
 
     /**

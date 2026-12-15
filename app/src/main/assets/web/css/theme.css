@@ -644,16 +644,6 @@ body {
     color: var(--t-primary) !important;
 }
 
-/* === Not Connected Modal === */
-#notConnectedModal {
-    background-color: rgba(0, 0, 0, 0.5);
-}
-
-.not_connected {
-    color: var(--t-text);
-    font-weight: 500;
-}
-
 /* === Upload Modal === */
 #chatUploadModal .upload_tips {
     color: var(--t-primary);
@@ -794,10 +784,6 @@ body.theme-dark .chat_context_edit {
 body.theme-dark .device_selector {
     background-color: var(--t-card-variant) !important;
     color: var(--t-text-sec) !important;
-}
-
-body.theme-dark .not_connected {
-    color: var(--t-text) !important;
 }
 
 /* === Theme transition animation === */

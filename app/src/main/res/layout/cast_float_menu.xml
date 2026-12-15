@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 投屏悬浮按钮的弹出菜单：标题为对端设备名，中间是三大金刚键，下面是动态添加的菜单项。
+     金刚键是固定动作，直接写在布局里；设置类菜单项由 ScreenCastViewerActivity.addMenuItem()
+     注入，方便以后扩展功能。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@drawable/cast_float_menu_bg"
+    android:minWidth="196dp"
+    android:orientation="vertical"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:id="@+id/cast_device_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingStart="14dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="8dp"
+        android:textColor="#B3FFFFFF"
+        android:textSize="12sp" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#1FFFFFFF" />
+
+    <!-- 三大金刚键：一排等宽按钮，顺序按 最近任务 / 桌面 / 返回。只在被控端是安卓时显示
+         （对面无对应物时整排连同上面那道分隔线一起收起，见 applyInputUi）。
+         宽度写成定值而不是 0dp+weight：popup 是 wrap_content，showMenu() 还要先按
+         UNSPECIFIED 量一次尺寸，weight 在这两种测量下会算成 0 宽或摊到整个屏宽。 -->
+    <LinearLayout
+        android:id="@+id/cast_nav_row"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/cast_nav_recents"
+            android:layout_width="56dp"
+            android:layout_height="34dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/cast_nav_btn_bg"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="@string/screen_cast_nav_recents"
+            android:textColor="#E6FFFFFF"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/cast_nav_home"
+            android:layout_width="56dp"
+            android:layout_height="34dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/cast_nav_btn_bg"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="@string/screen_cast_nav_home"
+            android:textColor="#E6FFFFFF"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/cast_nav_back"
+            android:layout_width="56dp"
+            android:layout_height="34dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:background="@drawable/cast_nav_btn_bg"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="@string/screen_cast_nav_back"
+            android:textColor="#E6FFFFFF"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <View
+        android:id="@+id/cast_nav_divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#1FFFFFFF" />
+
+    <LinearLayout
+        android:id="@+id/cast_menu_items"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+</LinearLayout>

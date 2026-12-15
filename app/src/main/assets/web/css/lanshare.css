@@ -494,38 +494,46 @@ html, body {
     align-items: center
 }
 
-#notConnectedModal {
-    display: flex;
-    justify-content: center;
-    align-items: center
-}
-
 .upload_tips {
     font-size: 60px;
     color: #FFF;
     pointer-events: none
 }
 
-#notConnectedModal {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center
+/* 顶部连接状态：断连不再用全屏遮罩，只在这里显示一个常驻图标 */
+.conn-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--t-border);
+    background-color: var(--t-card-variant);
+    color: var(--t-text-sec);
+    font-size: 13px;
+    white-space: nowrap;
+    list-style: none;
 }
 
-.not_connected {
-    margin-bottom: 20px;
-    color: white;
-    font-size: 1.5rem;
-    text-align: center;
-    pointer-events: none
+.conn-status .conn-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--t-error);
+    flex: 0 0 auto;
 }
 
-.not_connected_img {
-    width: 48px;
-    height: 48px;
-    background: url('/images/no_network.png') no-repeat center center;
-    background-size: contain
+.conn-status.connected .conn-dot {
+    background-color: #22A06B;
+    box-shadow: 0 0 0 3px rgba(34, 160, 107, 0.18);
+}
+
+@media screen and (max-width: 639px) {
+    .conn-status {
+        padding: 4px 9px;
+        font-size: 12px;
+        gap: 5px;
+    }
 }
 
 .chat_left {
@@ -1248,6 +1256,27 @@ html, body {
     flex-wrap: wrap;
 }
 
+/* 安卓导航键单独成行：PC 上没有对应的按键，由 body[data-input] 整行收起 */
+.stream-nav-keys {
+    display: flex;
+    flex-basis: 100%;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+/* 两端共用同一份网页，靠 /initConfig 注册的输入模型分流：
+   touch = 手机，cursor / none = 电脑。只属于某一端的控件用这两个类整块收放。 */
+body[data-input="cursor"] .screen-phone-only,
+body[data-input="none"] .screen-phone-only {
+    display: none !important;
+}
+
+body[data-input="touch"] .screen-cursor-only,
+body[data-input="none"] .screen-cursor-only {
+    display: none !important;
+}
+
 .stream-key-bar button {
     min-width: 88px;
     padding: 7px 12px;
@@ -1262,6 +1291,72 @@ html, body {
 .stream-key-bar button:hover {
     background: var(--t-card);
     color: var(--t-text);
+}
+
+/* 键盘通道 + 文本输入：整行占满，按钮不会被 min-width 挤歪 */
+.stream-kb-row {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.stream-kb-row button {
+    min-width: 0;
+}
+
+.stream-kb-row input {
+    flex: 1 1 200px;
+    max-width: 320px;
+    min-width: 160px;
+    padding: 7px 10px;
+    border: 1px solid var(--t-border);
+    border-radius: 8px;
+    background: var(--t-card-variant);
+    color: var(--t-text);
+    font-size: 13px;
+}
+
+.stream-kb-row input:focus {
+    outline: none;
+    border-color: var(--t-primary, #4a90d9);
+}
+
+.kb-badge {
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    white-space: nowrap;
+    border: 1px solid var(--t-border);
+    background: var(--t-card-variant);
+    color: var(--t-text-sec);
+}
+
+.kb-ok {
+    border-color: rgba(40, 167, 69, 0.5);
+    color: #28a745;
+}
+
+.kb-warn {
+    border-color: rgba(255, 193, 7, 0.55);
+    color: #d39e00;
+}
+
+.kb-off {
+    opacity: 0.75;
+}
+
+.kb-toggle[disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.kb-toggle.kb-on {
+    border-color: rgba(40, 167, 69, 0.5);
+    background: rgba(40, 167, 69, 0.12);
+    color: #28a745;
 }
 
 /* 全屏按钮：出画面后才出现，点了就和点画面一样切换全屏 */

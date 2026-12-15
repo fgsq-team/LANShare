@@ -1241,7 +1241,10 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 startActivity(new Intent(this, DrawingActivity.class));
                 break;
             case R.id.menu_screen_cast:
-                ScreenCaptureActivity.start(this);
+                // 上一次会话还在保活窗口内就直接复用授权，免掉一次系统录屏确认
+                if (!com.fgsqw.lanshare.service.ScreenCaptureService.resume(this, false)) {
+                    ScreenCaptureActivity.start(this);
+                }
                 break;
             case R.id.menu_cast_to_device:
                 selectCastTarget();

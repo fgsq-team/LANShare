@@ -53,6 +53,8 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
     private boolean[] checkedItems;
     private boolean textSelectable;
     private View customView;
+    /** 只在确认模式下生效：夹在正文和按钮之间的一块附加视图（比如"记住这台设备"勾选框） */
+    private View extraView;
 
     // 回调监听器
     private OnClickListener onClickListener;
@@ -114,6 +116,14 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
     public void setCustomView(View view) {
         this.customView = view;
         this.mode = MODE_CUSTOM_VIEW;
+    }
+
+    /**
+     * 确认模式下在正文下方追加一块视图，按钮区保持不变。
+     * 与 {@link #setCustomView} 的区别是它不接管整个内容区，用来放单个勾选框最省事。
+     */
+    public void setExtraView(View view) {
+        this.extraView = view;
     }
 
     public void setMode(int mode) {
@@ -205,6 +215,12 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
             infoText.setTextIsSelectable(true);
             infoText.setMaxHeight((int) (metrics.heightPixels * 0.6));
             infoText.setVerticalScrollBarEnabled(true);
+        }
+
+        // 附加视图（如「以后自动允许这台设备」）插在正文与列表之间，按钮区保持不变
+        if (extraView != null) {
+            ViewGroup contentArea = (ViewGroup) infoText.getParent();
+            contentArea.addView(extraView, contentArea.indexOfChild(infoList));
         }
 
         // 显示按钮区域

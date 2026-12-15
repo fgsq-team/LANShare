@@ -41,4 +41,12 @@ public class WSCmd {
     public static final int SCREEN_CONTROL_STATUS = 18;
     /** 网页发送系统按键（back/home/recents） */
     public static final int SCREEN_KEY = 19;
+    /** 网页直发一段文本，输入法可用时按输入法语义提交，否则走无障碍写节点 */
+    public static final int SCREEN_TEXT = 20;
+    /** 网页按键事件（含修饰键与按下/抬起），映射成真实 KeyEvent */
+    public static final int SCREEN_KEY_EVENT = 21;
+    /** 网页鼠标滚轮，手机端转成双指平行滑动 */
+    public static final int SCREEN_SCROLL = 22;
+    /** 原生滚轮（CSS 像素位移）：只有对端是电脑时网页才发，安卓收到忽略 */
+    public static final int SCREEN_WHEEL = 23;
 }

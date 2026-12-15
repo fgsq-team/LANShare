@@ -212,6 +212,22 @@
                     android:name="android.accessibilityservice"
                     android:resource="@xml/screen_control_service"/>
         </service>
+        <!--
+          远程键盘输入法：由系统 InputMethodManager 绑定，必须 exported。
+          它没有按键面板，只把网页发来的字符/按键转成输入连接调用。
+        -->
+        <service
+                android:name="com.fgsqw.lanshare.service.LanInputMethodService"
+                android:exported="true"
+                android:label="@string/remote_ime_label"
+                android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod"/>
+            </intent-filter>
+            <meta-data
+                    android:name="android.view.im"
+                    android:resource="@xml/lan_input_method"/>
+        </service>
         <provider
                 android:name="androidx.core.content.FileProvider"
                 android:authorities="com.fgsqw.lanshare.provider"

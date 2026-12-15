@@ -12,6 +12,25 @@ var defaultPage = 'apps';
 var menuKeys = [];
 var filesSelectCount = 0;
 
+// 目标设备的输入模型，由 /initConfig 注册、投屏状态帧复核：
+// touch = 手机（网页指针折算成触屏手势），cursor = PC（网页指针映射成系统光标 + 真实键鼠），
+// none = 这台机器只能看不能动。网页全靠它分流，不拿 UA 或屏幕尺寸猜对面是什么设备。
+// 默认 touch：老版本服务端不报这个字段时，行为要和以前一模一样。
+var inputModel = 'touch';
+
+function setInputModel(model) {
+    if (model !== 'cursor' && model !== 'none' && model !== 'touch') {
+        model = 'touch';
+    }
+    inputModel = model;
+    // 挂在 dataset 而不是 class 上：applyTheme 每换一次主题就整体覆写 body.className
+    document.body.dataset.input = model;
+}
+
+function isCursorInput() {
+    return inputModel === 'cursor';
+}
+
 // ============================================================
 // 主题管理
 // ============================================================
@@ -77,6 +96,8 @@ function initConfig() {
             rootPath = data.rootPath;
             webName = data.name;
             localStorage.setItem('token', data.token);
+            // 先按注册的输入模型摆好「只有手机才有」的控件，投屏通道建立后状态帧会再校正一次
+            setInputModel(data.input);
 
             // 应用主题：优先服务器推送，否则使用本地缓存
             if (data.theme) {

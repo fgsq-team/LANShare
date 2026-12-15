@@ -27,7 +27,13 @@ public final class ScreenCastProtocol {
     public static final int TYPE_AUDIO_CONFIG = 3;
     /** 音频帧（AAC 裸帧） */
     public static final int TYPE_AUDIO_FRAME = 4;
-    /** 触控回传（接收端 → 发送端） */
+    /**
+     * 触控回传（接收端 → 发送端）：UTF-8 JSON
+     * {@code {"phase":"begin|move|end|cancel","id":..,"x":0..1,"y":0..1,"dt":..,"t":..,"seq":..,"btn":..,"pts":[[..]],"via":"touch"}}。
+     * <p>{@code btn} 是网页那套键位号（0 左 1 中 2 右 3 后退 4 前进），安卓发送端不读它；
+     * {@code via} 只在对面是电脑时带：{@code "touch"} 表示这笔要注入成真触摸点而不是鼠标事件。
+     * 字段与网页 {@code WSCmd.SCREEN_TOUCH}（17 号）同一套，两条路共用发送端的注入代码。</p>
+     */
     public static final int TYPE_TOUCH = 5;
     /** 结束会话 */
     public static final int TYPE_STOP = 6;
@@ -38,11 +44,33 @@ public final class ScreenCastProtocol {
      */
     public static final int TYPE_KEY_FRAME_REQUEST = 7;
     /**
-     * 反向控制可用状态（发送端 → 接收端）：UTF-8 JSON {@code {"enabled":true/false}}。
+     * 反向控制可用状态（发送端 → 接收端）：UTF-8 JSON {@code {"enabled":true/false,"input":"touch"/"cursor"}}。
      * <p>发送端没开无障碍服务时，接收端触摸会石沉大海。会话建立和每次触摸时把状态
-     * 推给对端，接收端据此提示"已向对方发送无障碍开启申请"，并驱动发送端拉起申请流程。</p>
+     * 推给对端，接收端据此提示"已向对方发送无障碍开启申请"，并驱动发送端拉起申请流程。
+     * {@code input} 是本机的指针输入模型（与网页 {@code /initConfig} 同名同值，缺省按
+     * {@code touch} 处理）：手机据此判断对面是不是电脑，决定悬浮菜单里给不给"鼠标指针"那一档。</p>
      */
     public static final int TYPE_CONTROL_STATUS = 8;
+    /**
+     * 系统按键（接收端 → 发送端）：UTF-8 JSON {@code {"key":"home"/"back"/"recents"}}。
+     * <p>三大金刚键不是"手指位移"，用触摸链表达不了（没有起笔点，也不该被当成一次点击），
+     * 所以单独一帧，发送端直接走无障碍的全局动作。</p>
+     */
+    public static final int TYPE_KEY = 9;
+    /**
+     * 声音开关（接收端 → 发送端）：UTF-8 JSON {@code {"enabled":true/false}}。
+     * <p>静音首先是接收端本机的事（把 PCM 丢掉就行），这一帧是给发送端<b>省资源</b>用的：
+     * 关掉之后可以停掉系统内录与 AAC 编码器，一次会话少 128kbps 上行。老版本不认识它
+     * 也只是静音不生效、声音照推，链路不会断。</p>
+     */
+    public static final int TYPE_AUDIO_MUTE = 10;
+    /**
+     * 滚动回传（接收端 → 发送端）：UTF-8 JSON {@code {"x":0..1,"y":0..1,"dx":..,"dy":..}}。
+     * <p>位移按<b>发送端屏幕</b>归一化（"滚了零点几屏"），正号 = 向上/向右，字段与网页
+     * {@code WSCmd.SCREEN_SCROLL}（22 号）逐字相同，所以发送端两条路共用同一段注入代码。
+     * 不并进 TOUCH 是因为滚轮和"手指在屏上滑"是两件事：前者不该留下触摸轨迹。</p>
+     */
+    public static final int TYPE_SCROLL = 11;
 
     private ScreenCastProtocol() {
     }

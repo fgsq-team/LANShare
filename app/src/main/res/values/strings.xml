@@ -27,9 +27,9 @@
     <string name="copy">复制</string>
     <string name="free_copy_text">自由复制文本</string>
 
-    <string name="screen_cast">网页投屏</string>
-    <string name="screen_cast_notification">网页端正在查看屏幕画面，点按可停止投屏</string>
-    <string name="screen_cast_started">投屏已开启，网页端正在观看</string>
+    <string name="screen_cast">屏幕投屏</string>
+    <string name="screen_cast_notification">有其他设备正在查看本机屏幕，点按可停止投屏</string>
+    <string name="screen_cast_started">投屏已开启，其他设备正在查看本机屏幕</string>
     <string name="screen_cast_unsupported">当前系统不支持投屏</string>
     <string name="screen_cast_denied">已拒绝录屏授权</string>
     <string name="screen_cast_to_device">控制设备</string>
@@ -39,6 +39,16 @@
     <string name="screen_cast_invite_channel">投屏邀请</string>
     <string name="screen_cast_invite_text">%1$s 正在投屏到此设备，点按查看画面</string>
     <string name="screen_cast_close">关闭</string>
+    <string name="screen_cast_echo">触摸白点</string>
+    <string name="screen_cast_nav_recents">最近任务</string>
+    <string name="screen_cast_nav_home">桌面</string>
+    <string name="screen_cast_nav_back">返回</string>
+    <string name="screen_cast_mode_touch">触摸映射</string>
+    <string name="screen_cast_mode_cursor">鼠标指针</string>
+    <string name="screen_cast_mode_touch_tip">已切换为触摸映射：手指点哪儿就点哪儿</string>
+    <string name="screen_cast_mode_cursor_tip">已切换为鼠标指针：整屏当触摸板，单击左键、双击右键、双指滑动滚轮</string>
+    <string name="screen_cast_more">···</string>
+    <string name="screen_cast_menu">投屏菜单</string>
     <string name="screen_cast_no_target">没有可投屏的在线设备</string>
     <string name="screen_cast_finished">投屏已结束</string>
     <string name="screen_cast_select_title">选择要控制的设备</string>
@@ -51,21 +61,21 @@
     <string name="screen_cast_failed">投屏页面打开失败，请确认两台设备在同一局域网</string>
 
     <string name="camera_cast">远程相机</string>
-    <string name="camera_cast_notification">网页端正在查看相机画面，点按可停止</string>
-    <string name="camera_cast_started">远程相机已开启，网页端正在观看</string>
+    <string name="camera_cast_notification">有其他设备正在查看本机相机，点按可停止</string>
+    <string name="camera_cast_started">远程相机已开启，其他设备正在查看本机相机</string>
     <string name="camera_unsupported">当前系统不支持远程相机</string>
     <string name="camera_permission_denied">已拒绝相机权限</string>
     <string name="stream_stop">停止</string>
-    <string name="stream_alert_screen">网页端正在查看屏幕画面</string>
-    <string name="stream_alert_camera">网页端正在查看相机画面</string>
-    <string name="stream_alert_both">网页端正在查看屏幕和相机画面</string>
-    <string name="stream_alert_screen_control">网页端正在查看并控制屏幕</string>
-    <string name="stream_alert_both_control">网页端正在查看屏幕、相机并控制屏幕</string>
-    <string name="screen_control_channel">网页远程控制</string>
-    <string name="screen_control_active">网页端正在控制屏幕</string>
+    <string name="stream_alert_screen">有其他设备正在查看本机屏幕</string>
+    <string name="stream_alert_camera">有其他设备正在查看本机相机</string>
+    <string name="stream_alert_both">有其他设备正在查看本机屏幕和相机</string>
+    <string name="stream_alert_screen_control">有其他设备正在查看并控制本机屏幕</string>
+    <string name="stream_alert_both_control">有其他设备正在查看本机屏幕、相机并控制屏幕</string>
+    <string name="screen_control_channel">远程控制</string>
+    <string name="screen_control_active">有其他设备正在控制本机屏幕</string>
     <string name="screen_control_notification">点按可停止远程控制</string>
-    <string name="screen_control_request_title">允许网页端控制屏幕？</string>
-    <string name="screen_control_request_message">开启后，网页端可以用鼠标或触摸模拟点击手机屏幕，请只在你信任的设备上开启。随时可以通过通知栏停止。</string>
+    <string name="screen_control_request_title">允许其他设备控制屏幕？</string>
+    <string name="screen_control_request_message">开启后，对方设备可以用鼠标或触摸模拟点击本机屏幕，请只在你信任的设备上开启。随时可以通过通知栏停止。</string>
     <string name="screen_control_cast_request_title">允许对方控制屏幕？</string>
     <string name="screen_control_cast_request_message">对方设备正在观看并尝试控制本机屏幕，需要开启无障碍服务才能注入触摸。请只在你信任的设备上开启，随时可以通过通知栏停止。</string>
     <string name="screen_control_cast_request_channel">远程控制申请</string>
@@ -81,12 +91,25 @@
     <string name="screen_cast_control_request_channel">投屏与控制请求</string>
     <string name="screen_cast_control_request_notification_title">收到投屏与控制请求</string>
     <string name="screen_cast_control_request_notification_text">设备“%1$s”请求查看并控制本机屏幕，点按同意或拒绝</string>
+    <string name="screen_cast_trust_this_device">以后自动允许这台设备</string>
+    <string name="screen_cast_notification_idle">投屏已结束，录屏授权临时保留中，对方重连无需再确认；点按可彻底停止</string>
+    <string name="setting_cast_keep_alive">投屏授权保留时长</string>
+    <string name="setting_cast_keep_alive_hint">一次投屏结束后，系统录屏授权再保留多久。期间同一台设备重新连接不用再点确认；超时或点通知栏停止后需要重新授权。</string>
+    <string name="cast_keep_alive_off">不保留（每次都重新申请）</string>
+    <string name="cast_keep_alive_minutes">%1$d 分钟</string>
+    <string name="setting_cast_trust">已允许的投屏设备</string>
+    <string name="setting_cast_trust_hint">同意投屏时勾选「以后自动允许这台设备」的对端会记录在这里，30 天后自动失效。点按可撤销。</string>
+    <string name="cast_trust_none">暂无</string>
+    <string name="cast_trust_count">已允许 %1$d 台设备</string>
+    <string name="cast_trust_expire">%1$d 天后过期</string>
+    <string name="cast_trust_clear_all">清空全部授权</string>
+    <string name="cast_trust_empty">没有已允许的设备</string>
 
     <string name="screen_control_allow">允许</string>
     <string name="screen_control_guide">请在无障碍设置中开启 LANShare 服务</string>
     <string name="screen_control_stop_title">停止远程控制？</string>
-    <string name="screen_control_stop_message">停止后网页端将无法继续模拟点击手机屏幕。</string>
-    <string name="screen_control_accessibility_desc">LANShare 网页投屏远程控制服务，用于将网页端的触摸和点击操作注入到屏幕，仅在用户主动开启控制时生效。</string>
+    <string name="screen_control_stop_message">停止后对方设备将无法继续模拟点击本机屏幕。</string>
+    <string name="screen_control_accessibility_desc">LANShare 远程控制服务，用于把其他设备的触摸、点击和按键操作注入到屏幕，仅在用户主动开启控制时生效。</string>
 
     <string name="delete_message">清理消息</string>
     <string name="scan">扫码输入到消息框</string>
@@ -331,6 +354,11 @@
     <string name="dark_theme">暗黑</string>
     <string name="follow_system">跟随系统</string>
     <string name="emerald_theme">翠绿</string>
+    <string name="setting_discovery_mode">设备搜索模式</string>
+    <string name="discovery_mode_udp">仅 UDP 广播</string>
+    <string name="discovery_mode_mdns">仅 mDNS</string>
+    <string name="discovery_mode_hybrid">混合（UDP + mDNS）</string>
+    <string name="discovery_mode_hint">UDP 兼容性最好且承载局域网消息；仅 mDNS 上下线更及时但会停用 UDP 消息；混合两者兼顾（推荐）</string>
     <string name="is_backing_up">正在备份</string>
     <string name="set_global_top_margin">设置全局顶部外边距</string>
     <string name="default_select_device_when_sending_files">单个设备发送文件时默认选中此设备</string>
@@ -353,4 +381,14 @@
     <string name="connected_to_device">已连接到设备: %s</string>
     <string name="connect_device_failed">连接设备失败: %s</string>
     <string name="clear_canvas">清除画布</string>
+    <string name="remote_ime_label">LANShare 远程键盘</string>
+    <string name="remote_ime_banner">远程键盘已接管输入</string>
+    <string name="remote_ime_switch_back">切换输入法</string>
+    <string name="remote_keyboard">远程键盘</string>
+    <string name="remote_keyboard_desc">投屏远控时用手机当输入目标，选择 LANShare 远程键盘后功能最完整</string>
+    <string name="kb_channel_ime">输入法已接管：完整按键</string>
+    <string name="kb_channel_node">仅无障碍兜底：基础文字</string>
+    <string name="kb_channel_none">键盘不可用</string>
+    <string name="kb_enable_ime">开启远程键盘</string>
+    <string name="kb_switch_ime">选择输入法</string>
 </resources>

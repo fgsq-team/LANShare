@@ -12,10 +12,9 @@
     <link href="css/style.min.css" rel="stylesheet">
     <link href="css/lanshare.css" rel="stylesheet">
     <link href="css/theme.css" rel="stylesheet">
-    <link rel="preload" href="/images/no_network.png" as="image">
 </head>
 
-<body>
+<body data-input="touch">
 <div class="lyear-layout-web" style="display: none;">
     <div class="lyear-layout-container">
         <!-- 左侧导航 -->
@@ -46,6 +45,10 @@
                         <input type="text" class="web-name" placeholder="设备名称">
                     </div>
                     <ul class="topbar-right">
+                        <li class="conn-status" id="connStatus" title="与手机的连接状态">
+                            <span class="conn-dot"></span>
+                            <span class="conn-text">已断开</span>
+                        </li>
                         <li class="dropdown dropdown-skin">
                             <button class="btn btn-success download-files"
                                     style="display: none;"
@@ -156,9 +159,11 @@
                                 <button class="btn btn-default" id="screenAudioBtn" onclick="toggleScreenAudio()">声音：关</button>
                                 <button class="btn btn-default" id="screenLatencyBtn" onclick="toggleScreenLatency()">延迟：流畅</button>
                                 <button class="btn btn-default" id="screenControlBtn" onclick="toggleScreenControl()">控制：关</button>
+                                <button class="btn btn-default screen-cursor-only" id="screenHoverBtn" onclick="toggleScreenHover()">光标跟随：关</button>
                             </div>
                         </div>
-                        <div class="stream-tip">点击「开始投屏」后，需要在设备上允许录屏授权；声音默认关闭，投屏中可随时开关（安卓设备需 10 及以上）。「延迟」默认流畅档更抗网络抖动，切到低延迟档画面更跟手（画质不变，网络不稳时可能偶有卡顿）。开启「控制」并在设备上同意后，可用鼠标或触摸操作手机屏幕。全屏请点击画面右上角的全屏按钮，按 Esc 或再次点击该按钮退出；点击画面本身不会切换全屏，也不会误触手机。</div>
+                        <div class="stream-tip screen-phone-only">点击「开始投屏」后，需要在设备上允许录屏授权；声音默认关闭，投屏中可随时开关（安卓设备需 10 及以上）。「延迟」默认流畅档更抗网络抖动，切到低延迟档画面更跟手（画质不变，网络不稳时可能偶有卡顿）。开启「控制」并在设备上同意后，可用鼠标或触摸操作手机屏幕：左键点击、拖拽滑动、滚轮滚动、右键长按。全屏请点击画面右上角的全屏按钮，按 Esc 或再次点击该按钮退出；点击画面本身不会切换全屏，也不会误触手机。</div>
+                        <div class="stream-tip screen-cursor-only">点击「开始投屏」后，画面直接来自这台电脑，无需录屏授权。「延迟」默认流畅档更抗网络抖动，切到低延迟档画面更跟手（画质不变，网络不稳时可能偶有卡顿）。开启「控制」后，鼠标按键和滚轮按原样送到电脑上：左键点击拖拽、右键菜单、中键、侧键前进后退都能用，滚轮就是真滚轮（含横向），不再折算成滑动。用手指操作时，点一下等于左键单击、拖动等于滚动屏幕（平板接鼠标时，滚轮常被浏览器报成一次手指拖拽，就按这条处理）；要真的按住拖拽请用鼠标。「光标跟随」默认关闭，只在对端是电脑时出现。全屏请点击画面右上角的全屏按钮，按 Esc 或再次点击该按钮退出；点击画面本身不会切换全屏，也不会误操作电脑。</div>
                         <div class="stream-wrap">
                             <div class="stream-stage" id="screenStage">
                                 <video id="screenVideo" class="stream-video" autoplay muted playsinline webkit-playsinline></video>
@@ -169,13 +174,26 @@
                                 <div class="stream-placeholder">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4.5" width="20" height="12.5" rx="2"/><line x1="8" y1="20.5" x2="16" y2="20.5"/><line x1="12" y1="17" x2="12" y2="20.5"/></svg>
                                     <p class="stream-empty-title">暂无画面</p>
-                                    <p class="stream-empty-sub">开始投屏后，在设备上同意录屏即可在此观看</p>
+                                    <p class="stream-empty-sub screen-phone-only">开始投屏后，在设备上同意录屏即可在此观看</p>
+                                    <p class="stream-empty-sub screen-cursor-only">点「开始投屏」即可看到这台电脑的屏幕</p>
                                 </div>
                             </div>
                             <div class="stream-key-bar" id="screenKeyBar" style="display:none">
-                                <button type="button" onclick="sendScreenKey('back')" title="返回">← 返回</button>
-                                <button type="button" onclick="sendScreenKey('home')" title="主页">● 主页</button>
-                                <button type="button" onclick="sendScreenKey('recents')" title="最近任务">■ 最近任务</button>
+                                <!-- 安卓导航键：PC 上没有「最近任务/主页/返回」这套东西，整行由 body[data-input] 收起来 -->
+                                <div class="stream-nav-keys screen-phone-only" id="screenNavKeys">
+                                    <button type="button" onclick="sendScreenKey('recents')" title="最近任务">■ 最近任务</button>
+                                    <button type="button" onclick="sendScreenKey('home')" title="主页">● 主页</button>
+                                    <button type="button" onclick="sendScreenKey('back')" title="返回">← 返回</button>
+                                </div>
+                                <div class="stream-kb-row">
+                                    <span class="kb-badge kb-off" id="screenKbBadge">键盘：-</span>
+                                    <button type="button" id="screenKeyCaptureBtn" class="kb-toggle"
+                                            onclick="toggleScreenKeyCapture()"
+                                            title="开启后在网页上敲的键直接进对方设备的输入框，Esc 退出">键盘跟随：关</button>
+                                    <input type="text" id="screenTextInput" autocomplete="off"
+                                           placeholder="输入文字，回车或点发送写入手机输入框">
+                                    <button type="button" onclick="sendScreenText()">发送</button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -270,12 +288,6 @@
     <div class="upload_tips">松手上传文件</div>
 </div>
 
-<!-- 断连提示 -->
-<div class="modal" id="notConnectedModal" style="display:none;">
-    <div class="not_connected">连接断开，请启动LANShare后刷新页面</div>
-    <div class="not_connected_img"></div>
-</div>
-
 <!-- 设备选择弹窗 -->
 <div class="modal fade" id="devSelectDialog" tabindex="-1" role="dialog">
     <div class="modal-dialog" role="document">
@@ -306,6 +318,7 @@
 <script type="text/javascript" src="js/lightyear.min.js"></script>
 <script type="text/javascript" src="js/WSCmd.js"></script>
 <script type="text/javascript" src="js/lanshareChat.js"></script>
+<script type="text/javascript" src="js/lanshareCursor.js"></script>
 <script type="text/javascript" src="js/lanshareStream.js"></script>
 <script type="text/javascript" src="js/lanshareScreen.js"></script>
 <script type="text/javascript" src="js/lanshareCamera.js"></script>

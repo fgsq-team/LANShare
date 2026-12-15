@@ -128,6 +128,19 @@ public class DeviceManager {
      */
     public void addDevice(Device device) {
         String address = device.getDevIP() + ":" + device.getDevPort();
+        // 按 uuid 合并：同一台设备换 IP / 多网卡 / 被多个发现渠道同时看到时只保留一条，
+        // 避免在线列表里出现"同一台手机好几条"的幽灵条目。uuid 为空的设备（如网页端）
+        // 仍按 IP:Port 处理，保持原行为。
+        String uuid = device.getUniqueUUid();
+        if (uuid != null && !uuid.isEmpty()) {
+            for (Map.Entry<String, Device> entry : onLineDevices.entrySet()) {
+                Device old = entry.getValue();
+                if (old != null && uuid.equals(old.getUniqueUUid()) && !address.equals(entry.getKey())) {
+                    onLineDevices.remove(entry.getKey());
+                    break;
+                }
+            }
+        }
         onLineDevices.put(address, device);
         LHttpServer.sendDeviceList();
     }
@@ -139,6 +152,12 @@ public class DeviceManager {
      */
     public void removeDevice(String address) {
         onLineDevices.remove(address);
+        LHttpServer.sendDeviceList();
+    }
+
+    /** 清空在线设备列表（搜索模式切换时调用，移除旧渠道残留的设备） */
+    public void clearOnLineDevices() {
+        onLineDevices.clear();
         LHttpServer.sendDeviceList();
     }
 
@@ -204,6 +223,9 @@ public class DeviceManager {
             device.setDevMode(Device.ANDROID);
             device.setDataVersion(Config.DATA_VERSION);
             device.setInterfaceName(netInfo.getInterfaceName());
+            // 本机标识必须带上：投屏请求 JSON 用的就是这条记录，对端拿不到 uniqueUUid
+            // 就没法判断"这台设备"，同意弹窗里的「以后自动允许这台设备」会整行消失
+            device.setUniqueUUid(Config.uniqueUUid);
             device.setBatteryLevel(batteryLevel[0]);
             device.setChargeStatus((byte) batteryLevel[1]);
             mDeviceList.add(device);

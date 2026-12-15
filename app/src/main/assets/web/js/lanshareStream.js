@@ -74,11 +74,57 @@ function createStreamPlayer(cfg) {
     var MOVE_INTERVAL_MS = 16;
     var multipoint = false;
 
+    // 键盘通道由服务端报过来：ime=完整按键，node=只能改文本，none=不可用
+    var kbChannel = 'none';
+    // 「键盘跟随」开关：开了才把网页的按键转发到手机，否则照常打字，不会误伤页面自己的输入框
+    var keyCapture = false;
+    // 滚轮事件很密，攒一下再合成一次滑动；一次位移太长会被手机当成甩动，超上限就拆几段
+    var SCROLL_STEP = 0.14;
+    var SCROLL_FLUSH_MS = 60;
+    var SCROLL_MAX = 0.4;
+    // 拆出来的几段必须前后接着做，不能同时下发：两段手势在手机上会叠成多指，反而谁都不动
+    var SCROLL_STROKE_GAP_MS = 130;
+    var LONG_PRESS_MS = 600;
+    var scrollPending = { x: 0, y: 0 };
+    var scrollPoint = null;
+    var scrollTimer = null;
+    var scrollQueue = [];
+    // 对端是电脑时，指针、滚轮、侧键整套改走 lanshareCursor.js 的原生映射：那边不攒帧、
+    // 不把滚轮折成滑动手势，也不把右键折成长按。组件按 input 字段现取，两端仍是一份网页。
+    var cursorInput = null;
+
+    function ensureCursorInput() {
+        if (!cursorInput) {
+            cursorInput = createCursorInput({
+                sendJson: sendJson,
+                point: function (event, clamp) {
+                    return normalizePoint(event, clamp);
+                },
+                displayHeight: function () {
+                    var box = videoRect();
+                    return box ? box.h : 0;
+                },
+                isActive: function () {
+                    return controlEnabled && liveNow && hasControl;
+                },
+                onHoverState: function (on) {
+                    if (cfg.onHoverState) {
+                        cfg.onHoverState(on);
+                    }
+                }
+            });
+        }
+        return cursorInput;
+    }
+
     var hasAudio = !!cfg.audioCmd;
     var audioPipe = null;   // { el, ms, url, sb, queue, initPending, initDone, started }
     var audioUnsupported = false;
     var audioSyncTimer = null;
     var lastAudioSeek = 0;
+    // 服务端重发的音频 init，通道重建（时间轴归零、积压）时靠它立刻重新开局，不用干等下一条 init
+    var audioInitBytes = null;
+    var lastAudioTrimAt = 0;
     var audioActive = false;
     var audioRequested = false;
     // 用户确认关闭后，丢掉在途的音频分片，避免关掉后短暂又冒出声音；
@@ -405,7 +451,12 @@ function createStreamPlayer(cfg) {
         socket.binaryType = 'arraybuffer';
         pendingStart = true;
         setStatus(cfg.connectingText);
+        var heartbeat = null;
         socket.onopen = function () {
+            // 服务端对空闲连接有读超时，不发包会被当成掉线，20s 一次心跳保活
+            heartbeat = setInterval(function () {
+                sendJson({cmd: 5});
+            }, 20000);
             if (pendingStart) {
                 pendingStart = false;
                 send(cfg.startCmd);
@@ -419,6 +470,10 @@ function createStreamPlayer(cfg) {
             }
         };
         socket.onclose = function () {
+            if (heartbeat) {
+                clearInterval(heartbeat);
+                heartbeat = null;
+            }
             if (ws !== socket) {
                 return;
             }
@@ -470,8 +525,19 @@ function createStreamPlayer(cfg) {
         if (hasAudio && typeof data.audio === 'boolean') {
             syncAudio(data.audio);
         }
+        // 输入模型以通道状态帧为准（比 /initConfig 更贴近这条流）：换掉全局值之后，
+        // 「只有手机才有」的导航键和提示文案靠 body[data-input] 上的 CSS 自动收放。
+        // 缺字段的老服务端不动全局值。
+        if (hasControl && typeof data.input === 'string' && data.input !== inputModel
+                && typeof setInputModel === 'function') {
+            setInputModel(data.input);
+        }
         if (hasControl && typeof data.control === 'boolean') {
             syncControl(data.control);
+        }
+        if (hasControl && typeof data.kb === 'string' && data.kb !== kbChannel) {
+            kbChannel = data.kb;
+            notifyKeyboard();
         }
         switch (data.status) {
             case 'starting':
@@ -496,16 +562,19 @@ function createStreamPlayer(cfg) {
                 setLive(false);
                 resetPlayer();
                 setStatus(cfg.stoppedText);
+                clearKeyboardCapture();
                 break;
             case 'error':
                 mime = null;
                 setLive(false);
                 resetPlayer();
                 setStatus('失败：' + (data.message || '未知错误'));
+                clearKeyboardCapture();
                 break;
             default:
                 setLive(false);
                 setStatus(cfg.idleText);
+                clearKeyboardCapture();
         }
     }
 
@@ -564,10 +633,20 @@ function createStreamPlayer(cfg) {
             pointers = {};
             pointerCount = 0;
             multipoint = false;
+            stopKeyCapture();
+            cancelScroll();
+            // 光标的按键账本要一起清，否则重新开控制时旧键位还挂在 held 里
+            if (cursorInput) {
+                cursorInput.reset();
+            }
         }
         if (cfg.onControlState) {
             cfg.onControlState(controlEnabled, controlRequested);
         }
+        if (cfg.onHoverState) {
+            cfg.onHoverState(isCursorInput() && ensureCursorInput().isHover());
+        }
+        notifyKeyboard();
     }
 
     function requestControl(on) {
@@ -599,12 +678,176 @@ function createStreamPlayer(cfg) {
         sendJson({ cmd: SCREEN_KEY, key: key });
     }
 
+    // ==================== 键盘 / 滚轮 ====================
+
+    function notifyKeyboard() {
+        if (cfg.onKeyboardState) {
+            cfg.onKeyboardState(kbChannel, keyCapture && controlEnabled);
+        }
+    }
+
+    /** 一段文本直接送进手机当前输入框：中文和长文本走这里，不经过键码 */
+    function sendText(text) {
+        if (!controlEnabled || !text) {
+            return false;
+        }
+        return sendJson({ cmd: SCREEN_TEXT, text: text });
+    }
+
+    function setKeyCapture(on) {
+        keyCapture = !!on && controlEnabled && kbChannel !== 'none';
+        notifyKeyboard();
+    }
+
+    function toggleKeyCapture() {
+        setKeyCapture(!keyCapture);
+    }
+
+    function stopKeyCapture() {
+        if (!keyCapture) {
+            return;
+        }
+        keyCapture = false;
+        notifyKeyboard();
+    }
+
+    /** 画面停了，键盘通道也不再成立：通道未知时页面不该显示「可打字」 */
+    function clearKeyboardCapture() {
+        stopKeyCapture();
+        kbChannel = 'none';
+        notifyKeyboard();
+    }
+
+    /** 关页面的快捷键留给浏览器，否则用户会被远程键盘锁在页面外面 */
+    function isReservedKey(event) {
+        if (event.code === 'F5' || event.code === 'F11') {
+            return true;
+        }
+        if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) {
+            return false;
+        }
+        var code = (event.code || '').toLowerCase();
+        return code === 'keyt' || code === 'keyn' || code === 'keyw';
+    }
+
+    // 只发 down：长按连发由浏览器驱动，手机端不维护按下状态，不会出现按键卡住的残局
+    function onKeyDown(event) {
+        if (!keyCapture || !controlEnabled) {
+            return;
+        }
+        if (event.key === 'Escape') {
+            stopKeyCapture();
+            return;
+        }
+        var node = document.activeElement;
+        if (node && (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.isContentEditable)) {
+            // 焦点在网页自己的输入框里，按键属于网页
+            return;
+        }
+        if (isReservedKey(event)) {
+            return;
+        }
+        event.preventDefault();
+        sendJson({
+            cmd: SCREEN_KEY_EVENT,
+            type: 'down',
+            code: event.code || '',
+            key: event.key || '',
+            mods: (event.ctrlKey ? 1 : 0) | (event.altKey ? 2 : 0)
+                    | (event.shiftKey ? 4 : 0) | (event.metaKey ? 8 : 0)
+        });
+    }
+
+    /** deltaMode: 0=像素 1=行 2=页，统一折算成「滚了几格」（一格按 100px 算） */
+    function wheelUnits(event) {
+        var x = event.deltaX;
+        var y = event.deltaY;
+        if (event.deltaMode === 1) {
+            x *= 16;
+            y *= 16;
+        } else if (event.deltaMode === 2) {
+            var page = window.innerHeight || 800;
+            x *= page;
+            y *= page;
+        }
+        return [x / 100, y / 100];
+    }
+
+    function onWheel(event) {
+        if (!controlEnabled || !liveNow || !hasControl) {
+            return;
+        }
+        var point = normalizePoint(event);
+        if (!point) {
+            return;
+        }
+        event.preventDefault();
+        var units = wheelUnits(event);
+        // 滚轮向下意味着内容向上走，对应手指向上滑，所以位移取反
+        // 触屏模型收不到「滚轮」，只能把滚动量当成手指位移发过去
+        accumulateScroll(point, units[0] * SCROLL_STEP, -units[1] * SCROLL_STEP);
+    }
+
+    /** 攒一下滚动量再统一发：滚轮事件很密，合成一次滑动比每格注入一条更顺也省带宽 */
+    function accumulateScroll(point, dx, dy) {
+        scrollPending.x += dx;
+        scrollPending.y += dy;
+        scrollPoint = point;
+        if (!scrollTimer) {
+            scrollTimer = setTimeout(flushScroll, SCROLL_FLUSH_MS);
+        }
+    }
+
+    function flushScroll() {
+        scrollTimer = null;
+        var point = scrollPoint;
+        var dx = scrollPending.x;
+        var dy = scrollPending.y;
+        scrollPending.x = 0;
+        scrollPending.y = 0;
+        if (!point || (!dx && !dy)) {
+            return;
+        }
+        // 一次滑太长会被系统当成甩动，拆成连续几段反而更像真实滚动；段与段错开时间，别叠成多指
+        var steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / SCROLL_MAX) || 1;
+        for (var i = 0; i < steps; i++) {
+            (function (k) {
+                var slot = { id: 0 };
+                scrollQueue.push(slot);
+                slot.id = setTimeout(function () {
+                    var at = scrollQueue.indexOf(slot);
+                    if (at >= 0) {
+                        scrollQueue.splice(at, 1);
+                    }
+                    if (!controlEnabled || !liveNow || !hasControl) {
+                        return;
+                    }
+                    sendJson({ cmd: SCREEN_SCROLL, x: point[0], y: point[1], dx: dx / steps, dy: dy / steps });
+                }, k * SCROLL_STROKE_GAP_MS);
+            })(i);
+        }
+    }
+
+    function cancelScroll() {
+        if (scrollTimer) {
+            clearTimeout(scrollTimer);
+            scrollTimer = null;
+        }
+        scrollPending.x = 0;
+        scrollPending.y = 0;
+        scrollPoint = null;
+        for (var i = 0; i < scrollQueue.length; i++) {
+            clearTimeout(scrollQueue[i].id);
+        }
+        scrollQueue.length = 0;
+    }
+
     /**
-     * 把客户端坐标换算成归一化 [0,1]。
-     * 舞台尺寸已按流分辨率和旋转角算过，视频用 object-fit: contain 铺在里面，
-     * 所以这里要剔除 contain 留下的黑边，否则边缘点击会偏移。
+     * 画面在页面上的实际显示矩形（CSS 像素）。舞台按流分辨率和旋转角定过尺寸，
+     * 视频再用 object-fit: contain 铺进去，所以要把 contain 留下的黑边剔掉，
+     * 否则边缘点击会偏移。两个输入组件都靠它换算坐标。
      */
-    function normalizePoint(event) {
+    function videoRect() {
         var video = el(cfg.videoId);
         if (!video) {
             return null;
@@ -619,12 +862,32 @@ function createStreamPlayer(cfg) {
         var ratio = quarterTurn ? rawH / rawW : rawW / rawH;
         var dispW = Math.min(rect.width, rect.height * ratio);
         var dispH = dispW / ratio;
-        var left = rect.left + (rect.width - dispW) / 2;
-        var top = rect.top + (rect.height - dispH) / 2;
-        var nx = (event.clientX - left) / dispW;
-        var ny = (event.clientY - top) / dispH;
-        if (nx < 0 || nx > 1 || ny < 0 || ny > 1) {
+        return {
+            left: rect.left + (rect.width - dispW) / 2,
+            top: rect.top + (rect.height - dispH) / 2,
+            w: dispW,
+            h: dispH
+        };
+    }
+
+    /**
+     * 事件坐标 → 流坐标系里的归一化 [0,1]。
+     * clamp 给 PC 用：按住键拖出画面时，Windows 那边应该看到光标贴到屏幕边缘，
+     * 而不是「这次移动不存在」——后者会让拖拽的收尾事件也跟着丢掉。
+     */
+    function normalizePoint(event, clamp) {
+        var box = videoRect();
+        if (!box) {
             return null;
+        }
+        var nx = (event.clientX - box.left) / box.w;
+        var ny = (event.clientY - box.top) / box.h;
+        if (nx < 0 || nx > 1 || ny < 0 || ny > 1) {
+            if (!clamp) {
+                return null;
+            }
+            nx = nx < 0 ? 0 : (nx > 1 ? 1 : nx);
+            ny = ny < 0 ? 0 : (ny > 1 ? 1 : ny);
         }
         // 画面旋转过的话，把显示坐标转回流坐标系，和手机屏幕方向对应
         if (rotate === 90) {
@@ -660,6 +923,14 @@ function createStreamPlayer(cfg) {
         if (event.target && event.target.closest && event.target.closest('button')) {
             return;
         }
+        // 触屏模型里中键没有对应动作，借用作「返回」，比多一个按钮更省事
+        if (event.button === 1) {
+            event.preventDefault();
+            if (normalizePoint(event)) {
+                sendKey('back');
+            }
+            return;
+        }
         var point = normalizePoint(event);
         if (!point) {
             return;
@@ -678,18 +949,24 @@ function createStreamPlayer(cfg) {
             start: event.timeStamp,
             lastSent: event.timeStamp,
             ended: false,
+            button: event.button,
+            // 右键不做实时注入：它要表达的是长按，只能在抬手时整条手势一次性发
+            live: event.button !== 2,
             points: [[point[0], point[1], 0]],
             end: 0
         };
         pointerCount++;
-        if (!multipoint) {
+        if (!multipoint && pointers[event.pointerId].live) {
             sendTouchPhase('begin', event.pointerId, point, 0);
         }
     }
 
     function onPointerMove(event) {
         var pointer = pointers[event.pointerId];
-        if (!pointer || pointer.ended || !controlEnabled) {
+        if (!pointer) {
+            return;
+        }
+        if (pointer.ended || !controlEnabled) {
             return;
         }
         var point = normalizePoint(event);
@@ -705,7 +982,7 @@ function createStreamPlayer(cfg) {
         if (moved && pointer.points.length < 256) {
             pointer.points.push([point[0], point[1], t]);
         }
-        if (multipoint) {
+        if (multipoint || !pointer.live) {
             return;
         }
         // 高频节流：16ms 一帧足够跟手，也避免 WebSocket 被 move 淹没
@@ -749,7 +1026,13 @@ function createStreamPlayer(cfg) {
             if (allEnded) {
                 flushPointers();
             }
-        } else {
+        } else if (pointer.button === 2 && point) {
+            // 右键：手机端按手势时长区分点击和长按，把时长凑满就是一次长按
+            var lastPoint = pointer.points[pointer.points.length - 1];
+            pointer.points.push([lastPoint[0], lastPoint[1], LONG_PRESS_MS]);
+            sendJson({ cmd: SCREEN_TOUCH,
+                    pointers: [{ id: 0, path: pointer.points, end: LONG_PRESS_MS }] });
+        } else if (pointer.live) {
             sendTouchPhase('end', event.pointerId, point || [0, 0], duration);
         }
     }
@@ -759,7 +1042,7 @@ function createStreamPlayer(cfg) {
         if (!pointer) {
             return;
         }
-        if (!multipoint) {
+        if (!multipoint && pointer.live) {
             sendTouchPhase('cancel', event.pointerId, [0, 0], 0);
         }
         delete pointers[event.pointerId];
@@ -786,20 +1069,52 @@ function createStreamPlayer(cfg) {
         }
     }
 
+    /** 触屏那套处理器就是 touch 模型的输入组件，和 lanshareCursor.js 接口对齐 */
+    var touchInput = {
+        onPointerDown: onPointerDown,
+        onPointerMove: onPointerMove,
+        onPointerUp: onPointerUp,
+        onPointerCancel: onPointerCancel,
+        onWheel: onWheel,
+        reset: function () {
+            pointers = {};
+            pointerCount = 0;
+            multipoint = false;
+            cancelScroll();
+        }
+    };
+
+    /** 两个组件同接口，按服务端报的 input 模型分流；一份网页同时服务手机和电脑 */
+    function activeInput() {
+        return isCursorInput() ? ensureCursorInput() : touchInput;
+    }
+
     (function bindControl() {
         var stage = el(cfg.stageId);
         if (!stage || !hasControl) {
             return;
         }
-        stage.addEventListener('pointerdown', onPointerDown);
-        stage.addEventListener('pointermove', onPointerMove);
-        stage.addEventListener('pointerup', onPointerUp);
-        stage.addEventListener('pointercancel', onPointerCancel);
+        stage.addEventListener('pointerdown', function (event) {
+            activeInput().onPointerDown(event);
+        });
+        stage.addEventListener('pointermove', function (event) {
+            activeInput().onPointerMove(event);
+        });
+        stage.addEventListener('pointerup', function (event) {
+            activeInput().onPointerUp(event);
+        });
+        stage.addEventListener('pointercancel', function (event) {
+            activeInput().onPointerCancel(event);
+        });
+        stage.addEventListener('wheel', function (event) {
+            activeInput().onWheel(event);
+        }, { passive: false });
         stage.addEventListener('contextmenu', function (event) {
             if (controlEnabled) {
                 event.preventDefault();
             }
         });
+        document.addEventListener('keydown', onKeyDown);
     })();
 
     // ==================== 音频通道（独立 <audio> + MediaSource） ====================
@@ -856,12 +1171,17 @@ function createStreamPlayer(cfg) {
         if (audioClosed) {
             return;
         }
+        // 服务端重发 init 代表音频时间轴已经归零（视频重配后重新对齐），旧的半截缓冲必须整条丢掉，
+        // 否则新旧两段音频叠在同一个 SourceBuffer 里，听感就是上一句反复和最新声音重播
+        if (audioPipe && audioPipe.initDone) {
+            dropAudio();
+        }
+        audioInitBytes = init;
         var pipe = ensureAudioPipe();
         if (!pipe) {
             return;
         }
         pipe.queue = [];
-        // 首次必须追加 init；重新打开声音时编码参数不变，旧 moov 仍然有效，跳过即可
         if (!pipe.initDone) {
             pipe.initPending = init;
         }
@@ -876,11 +1196,27 @@ function createStreamPlayer(cfg) {
         if (!pipe) {
             return;
         }
-        if (pipe.queue.length > 200) {
-            pipe.queue = [];
-        }
         pipe.queue.push(fragment);
+        // 队列积压说明 append 已经追不上到达速度。丢掉中间一段会在缓冲里留下几秒空洞，播放器卡在洞口
+        // 反复重播旧音频；这里改成整条通道重来，只保留最新的片段，最多是一次跳读而不是持续卡住。
+        if (pipe.queue.length > 120) {
+            rebuildAudioPipe(pipe.queue.slice(pipe.queue.length - 20));
+            return;
+        }
         audioPump();
+    }
+
+    // 换一条全新的 MediaSource + <audio>，把时间轴上在途的片段接到新通道后面继续播
+    function rebuildAudioPipe(keep) {
+        dropAudio();
+        var pipe = ensureAudioPipe();
+        if (!pipe || !audioInitBytes) {
+            return null;
+        }
+        pipe.initPending = audioInitBytes;
+        pipe.queue = keep || [];
+        audioPump();
+        return pipe;
     }
 
     // 音频 SourceBuffer 从不清理会不断堆积，长时间运行后触发 QuotaExceededError，
@@ -890,17 +1226,42 @@ function createStreamPlayer(cfg) {
         if (!pipe || !pipe.sb || pipe.sb.updating || !pipe.el.buffered.length) {
             return;
         }
+        // remove() 和 appendBuffer 抢同一个 update 周期，每个 updateend 都裁一次会把
+        // 追加音频的轮次挤掉，表现就是音频一卡一卡。按 4 秒节流，一次至少裁掉 2 秒。
+        var now = Date.now();
+        if (now - lastAudioTrimAt < 4000) {
+            return;
+        }
         var audio = pipe.el;
         var keep = 2; // 播放点前保留 2 秒，避免 seek 回退时无数据
         var head = audio.buffered.start(0);
         var cutTo = audio.currentTime - keep;
-        if (cutTo > head + 0.5) {
+        if (cutTo > head + 2) {
+            lastAudioTrimAt = now;
             try {
                 pipe.sb.remove(head, cutTo);
             } catch (e) {
                 console.error(e);
             }
         }
+    }
+
+    // 把若干 moof+mdat 首尾相接成一个字节流：MSE 允许一次 append 里带多组 moof/mdat
+    function concatBytes(list) {
+        if (list.length === 1) {
+            return list[0];
+        }
+        var total = 0;
+        for (var i = 0; i < list.length; i++) {
+            total += list[i].length;
+        }
+        var out = new Uint8Array(total);
+        var offset = 0;
+        for (var j = 0; j < list.length; j++) {
+            out.set(list[j], offset);
+            offset += list[j].length;
+        }
+        return out;
     }
 
     function audioPump() {
@@ -917,13 +1278,16 @@ function createStreamPlayer(cfg) {
                 return;
             }
             if (pipe.queue.length > 0) {
-                var next = pipe.queue.shift();
+                // 一个 updateend 只贴一片，积压之后要几十个来回才追得回来。moof/mdat 是可以连续排列的，
+                // 所以把已到的片段拼成一次 append，一次追平
+                var batch = pipe.queue.splice(0, 12);
+                var bytes = concatBytes(batch);
                 try {
-                    pipe.sb.appendBuffer(next);
+                    pipe.sb.appendBuffer(bytes);
                 } catch (e) {
-                    // 缓冲已满时丢弃最旧数据后重试一次，避免音频彻底断流
+                    // 缓冲已满时把片段按原顺序放回，清理旧数据后重试，避免音频彻底断流
                     if (e && e.name === 'QuotaExceededError') {
-                        pipe.queue.unshift(next);
+                        Array.prototype.unshift.apply(pipe.queue, batch);
                         hardTrimAudio(pipe);
                         return;
                     }
@@ -1000,7 +1364,8 @@ function createStreamPlayer(cfg) {
         }
         var bufferStart = audio.buffered.start(0);
         var bufferEnd = audio.buffered.end(audio.buffered.length - 1);
-        var target = Math.max(bufferStart, Math.min(video.currentTime, bufferEnd));
+        // 留 0.2 秒余量：贴着缓冲末尾 seek 会立刻耗尽，紧接着又变成一次停顿
+        var target = Math.max(bufferStart, Math.min(video.currentTime, bufferEnd - 0.2));
         var now = Date.now();
         // seek 比变速刺耳得多：只有偏差明显、且距上次 seek 足够久才跳，
         // 其余情况一律用 playbackRate 平滑追赶，避免每 500ms 反复跳转造成卡顿感。
@@ -1016,10 +1381,12 @@ function createStreamPlayer(cfg) {
             }
         } else {
             var drift = video.currentTime - audio.currentTime;
-            // 以 1.0 为基准微调，不跟随视频的 playbackRate：
-            // 低延迟档视频可能加速到 1.5，音频若跟着放大到 1.6 会明显变调、听感发卡。
-            var corr = drift > 0.05 ? 0.04 : drift < -0.05 ? -0.04 : 0;
-            var rate = Math.min(1.1, Math.max(0.9, 1 + corr));
+            // 以 1.0 为基准按比例微调，不跟随视频的 playbackRate（低延迟档视频能到 1.5，
+            // 音频跟着放大会明显变调）。死区 120ms + 限幅：视频的 currentTime 本身在抖，
+            // 之前固定 ±4% 每半秒来回切一次，听感就是持续的轻微发飘。
+            var corr = Math.abs(drift) < 0.12 ? 0
+                    : Math.max(-0.06, Math.min(0.06, drift * 0.1));
+            var rate = 1 + corr;
             if (audio.playbackRate !== rate) {
                 audio.playbackRate = rate;
             }
@@ -1033,6 +1400,7 @@ function createStreamPlayer(cfg) {
         var pipe = audioPipe;
         audioPipe = null;
         lastAudioSeek = 0;
+        lastAudioTrimAt = 0;
         if (audioSyncTimer) {
             clearInterval(audioSyncTimer);
             audioSyncTimer = null;
@@ -1095,6 +1463,7 @@ function createStreamPlayer(cfg) {
         audioActive = false;
         audioRequested = false;
         audioClosed = true;
+        audioInitBytes = null;
         dropAudio();
         var video = el(cfg.videoId);
         if (video) {
@@ -1315,6 +1684,24 @@ function createStreamPlayer(cfg) {
         toggleAudio: toggleAudio,
         toggleControl: toggleControl,
         sendKey: sendKey,
+        sendText: sendText,
+        toggleKeyCapture: toggleKeyCapture,
+        setKeyCapture: setKeyCapture,
+        toggleHoverFollow: function () {
+            if (!isCursorInput()) {
+                return false;
+            }
+            return ensureCursorInput().toggleHover();
+        },
+        isHoverFollowOn: function () {
+            return isCursorInput() && cursorInput !== null && cursorInput.isHover();
+        },
+        isKeyCaptureOn: function () {
+            return keyCapture && controlEnabled;
+        },
+        keyboardChannel: function () {
+            return kbChannel;
+        },
         isControlOn: function () {
             return controlEnabled;
         },

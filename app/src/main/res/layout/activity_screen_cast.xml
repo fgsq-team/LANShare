@@ -22,7 +22,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <View
+        <com.fgsqw.lanshare.widget.TouchEchoView
             android:id="@+id/cast_touch"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -38,40 +38,16 @@
         android:textColor="#B3FFFFFF"
         android:textSize="15sp" />
 
-    <LinearLayout
-        android:id="@+id/cast_bar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="top"
-        android:background="#66000000"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="14dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="10dp">
-
-        <TextView
-            android:id="@+id/cast_device_name"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/cast_close"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="?android:attr/selectableItemBackground"
-            android:paddingStart="12dp"
-            android:paddingTop="4dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="4dp"
-            android:text="@string/screen_cast_close"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp" />
-    </LinearLayout>
+    <!-- 悬浮可拖动圆钮：位置由代码用 margins 控制，点开显示可扩展的弹出菜单 -->
+    <TextView
+        android:id="@+id/cast_float_toggle"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="top|start"
+        android:background="@drawable/cast_float_toggle_bg"
+        android:contentDescription="@string/screen_cast_menu"
+        android:gravity="center"
+        android:text="@string/screen_cast_more"
+        android:textColor="#FFFFFF"
+        android:textSize="20sp" />
 </FrameLayout>

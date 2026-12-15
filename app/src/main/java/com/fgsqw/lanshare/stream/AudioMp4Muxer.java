@@ -2,14 +2,20 @@ package com.fgsqw.lanshare.stream;
 
 /**
  * 把 AAC 编码结果封装成独立的音频 fMP4 片段（单独一个 MSE SourceBuffer 追加）。
- * 与视频共用同一条时间轴：所有 tfdt 都以视频首帧 PTS 为零点。
+ * 时间轴只认两件事：首帧按视频零点对齐一次，之后 tfdt 逐段累加。曾经按墙钟绝对定位
+ * （tfdt = pts - base），采集线程一停顿或客户端丢一段，缓冲里就留下几百毫秒到几秒的空洞，
+ * 播放器卡在洞口反复重播旧音频。
+ *
+ * 帧长一律声明 1024，不能像视频轨那样按 pts 差取整段：AAC 每帧解码出来恒为 1024 个采样，
+ * 容器声明的时长和实际采样数不符时，浏览器会插静音或丢样本去对齐，听感就是细碎的顿挫。
+ * 采集丢帧因此表现为媒体时间线比墙钟短一截（交给播放端小幅变速追回），而不是缓冲里出现空洞。
  *
  * @author fgsq
  * @version 1.0
  */
 public class AudioMp4Muxer {
 
-    /** AAC-LC 每帧固定 1024 个采样 */
+    /** AAC-LC 每帧固定 1024 个采样，也是唯一允许写进 trun 的帧长 */
     private static final int SAMPLE_DURATION = 1024;
 
     private final int sampleRate;
@@ -20,15 +26,27 @@ public class AudioMp4Muxer {
     private int sequenceNumber;
     private long nextDecodeTime;
     private long basePtsUs = -1;
+    private boolean anchored;
 
     public AudioMp4Muxer(int sampleRate, int channels) {
         this.sampleRate = sampleRate;
         this.channels = channels;
     }
 
-    public synchronized void setBasePtsUs(long ptsUs) {
-        this.basePtsUs = ptsUs;
-        this.nextDecodeTime = 0;
+    /**
+     * 重新对齐到视频轨的零点并清空时间轴（视频重配/旋转后调用，否则两条轨各自的起点会差出一截，
+     * 播放器只能一直超速追）。
+     */
+    public synchronized void anchor(long basePts) {
+        this.basePtsUs = basePts;
+        restart();
+    }
+
+    /** 时间轴归零，下一个片段从对齐点（或 0）重新开始 */
+    public synchronized void restart() {
+        sequenceNumber = 0;
+        nextDecodeTime = 0;
+        anchored = false;
     }
 
     public synchronized boolean isReady() {
@@ -49,8 +67,7 @@ public class AudioMp4Muxer {
         }
         mimeType = "audio/mp4; codecs=\"mp4a.40.2\"";
         initSegment = H264Mp4Muxer.concat(buildFtyp(), buildMoov(asc));
-        sequenceNumber = 0;
-        nextDecodeTime = 0;
+        restart();
     }
 
     public synchronized byte[] getInitSegment() {
@@ -62,16 +79,14 @@ public class AudioMp4Muxer {
             return null;
         }
         sequenceNumber++;
-
-        long decodeTime;
-        if (ptsUs > 0 && basePtsUs >= 0) {
-            decodeTime = Math.max(0, (ptsUs - basePtsUs) * sampleRate / 1_000_000L);
-            if (decodeTime < nextDecodeTime) {
-                decodeTime = nextDecodeTime;
-            }
-        } else {
-            decodeTime = nextDecodeTime;
+        if (!anchored) {
+            anchored = true;
+            long offset = basePtsUs > 0 && ptsUs > basePtsUs
+                    ? (ptsUs - basePtsUs) * sampleRate / 1_000_000L : 0;
+            // 只有首帧按墙钟对齐一次，之后一律累计，空洞不存在
+            nextDecodeTime = Math.min(Math.max(0, offset), 5L * sampleRate);
         }
+        long decodeTime = nextDecodeTime;
         nextDecodeTime = decodeTime + SAMPLE_DURATION;
 
         byte[] mfhd = H264Mp4Muxer.fullBox("mfhd", 0, 0, H264Mp4Muxer.u32(sequenceNumber));

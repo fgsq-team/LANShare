@@ -34,6 +34,7 @@ import com.fgsqw.lanshare.stream.H264StreamDrainer;
 import com.fgsqw.lanshare.stream.ScreenAudioCapture;
 import com.fgsqw.lanshare.stream.StreamManager;
 import com.fgsqw.lanshare.toast.T;
+import com.fgsqw.lanshare.utils.CastAuth;
 
 import java.io.IOException;
 
@@ -48,6 +49,8 @@ public class ScreenCaptureService extends Service {
 
     private static final String ACTION_START = "com.fgsqw.lanshare.action.SCREEN_START";
     private static final String ACTION_STOP = "com.fgsqw.lanshare.action.SCREEN_STOP";
+    /** 会话结束：按保活设置决定是留着授权待命，还是直接停掉采集 */
+    private static final String ACTION_RELEASE = "com.fgsqw.lanshare.action.SCREEN_RELEASE";
     private static final String ACTION_AUDIO = "com.fgsqw.lanshare.action.SCREEN_AUDIO";
     private static final String EXTRA_RESULT_CODE = "resultCode";
     private static final String EXTRA_RESULT_DATA = "resultData";
@@ -63,6 +66,12 @@ public class ScreenCaptureService extends Service {
     private static final int FPS = 30;
     /** 软件内投屏的目标帧率上限，实际会被屏幕刷新率和编码器能力再压一次 */
     private static final int FPS_HIGH = 60;
+    /**
+     * 软件内投屏（V5）的长边上限。网页端压到 1280 是给浏览器软解 + 公网带宽；
+     * 这边局域网带宽不是瓶颈，瓶颈在电脑侧 openh264 的解码与像素转换，
+     * 以及部分机型硬件编码器真实支持的尺寸（实测海思在 2560 宽上 configure 失败）。
+     */
+    private static final int MAX_CAST_LONG_SIDE = 2160;
     private static final int AUDIO_SAMPLE_RATE = 48000;
     private static final int AUDIO_CHANNELS = 2;
     private static final long AUDIO_BASE_RETRY_MS = 100;
@@ -86,6 +95,11 @@ public class ScreenCaptureService extends Service {
     private volatile boolean audioWanted;
 
     private volatile boolean running;
+    /** 保活待命：会话已断，但 MediaProjection / VirtualDisplay 还留着等同一台设备重连 */
+    private volatile boolean idle;
+    /** 免授权复用要能从静态上下文判断+投递意图，服务是唯一的授权持有者 */
+    private static volatile ScreenCaptureService instance;
+    private final Runnable idleStopTask = this::stopSelf;
     private int width;
     private int height;
     private int fps = FPS;
@@ -140,6 +154,57 @@ public class ScreenCaptureService extends Service {
     }
 
     /**
+     * 会话结束（对端断开、用户关闭投屏页）时调用。
+     * <p>保活时长设成 0 就等价于 {@link #stop}；否则只拆编码链路、留着 MediaProjection
+     * 和 VirtualDisplay 待命，同一台设备很快重连时不必再点一次系统录屏弹窗。
+     * 到期或用户点通知上的「停止」都会真正结束会话。</p>
+     */
+    public static void releaseSession(Context context) {
+        ScreenCaptureService mine = instance;
+        // 只有在确实握着一条授权、且用户开了保活时才有"待命"可言
+        if (mine == null || mine.projection == null || CastAuth.keepAliveMinutes(context) <= 0) {
+            stop(context);
+            return;
+        }
+        send(context, ACTION_RELEASE);
+    }
+
+    /** 是否有一次「授权还在、采集已停」的会话可以白捡 */
+    public static boolean isHeld() {
+        ScreenCaptureService mine = instance;
+        return mine != null && mine.idle && mine.projection != null;
+    }
+
+    /**
+     * 复用保活中的会话继续推流，跳过系统录屏授权页。
+     *
+     * @return false 表示没有可复用的会话（已过期或被用户停掉），调用方需要照常申请授权
+     */
+    public static boolean resume(Context context, boolean highQuality) {
+        if (!isHeld()) {
+            return false;
+        }
+        Intent intent = new Intent(context, ScreenCaptureService.class).setAction(ACTION_START);
+        // 保活复用没有新的 resultCode/resultData，服务侧见 idle 分支自行处理
+        intent.putExtra(EXTRA_HIGH_QUALITY, highQuality);
+        intent.putExtra(EXTRA_AUDIO_ON, highQuality);
+        send(context, intent);
+        return true;
+    }
+
+    private static void send(Context context, String action) {
+        send(context, new Intent(context, ScreenCaptureService.class).setAction(action));
+    }
+
+    private static void send(Context context, Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
+        }
+    }
+
+    /**
      * 网页端开关声音：只是转发，能力不足时服务端会回 audio=false 的状态。
      */
     public static void setAudio(Context context, boolean on) {
@@ -162,19 +227,36 @@ public class ScreenCaptureService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForegroundNotification();
-        if (intent == null || ACTION_STOP.equals(intent.getAction())) {
+        if (intent == null || intent.getAction() == null) {
+            // 系统重建服务时不带意图，没有授权数据可用，按停止处理
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        String action = intent.getAction();
+        if (ACTION_STOP.equals(action)) {
+            idle = false;
             audioWanted = false;
             stopAudio();
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (ACTION_AUDIO.equals(intent.getAction())) {
+        if (ACTION_RELEASE.equals(action)) {
+            enterIdle();
+            return START_NOT_STICKY;
+        }
+        if (ACTION_AUDIO.equals(action)) {
             audioWanted = intent.getBooleanExtra(EXTRA_AUDIO_ON, false);
             if (audioWanted) {
                 applyAudio();
             } else {
                 stopAudio();
             }
+            return START_NOT_STICKY;
+        }
+        if (idle) {
+            // 保活复用：授权和虚拟屏都还在，只重建编码链路，不再要求用户确认
+            resumeIdle(intent.getBooleanExtra(EXTRA_HIGH_QUALITY, false),
+                    intent.getBooleanExtra(EXTRA_AUDIO_ON, false));
             return START_NOT_STICKY;
         }
         if (running) {
@@ -225,7 +307,7 @@ public class ScreenCaptureService extends Service {
             return;
         }
         final AudioMp4Muxer muxer = new AudioMp4Muxer(AUDIO_SAMPLE_RATE, AUDIO_CHANNELS);
-        muxer.setBasePtsUs(basePtsUs);
+        muxer.anchor(basePtsUs);
         ScreenAudioCapture capture = new ScreenAudioCapture(projection,
                 new ScreenAudioCapture.Callback() {
                     @Override
@@ -249,6 +331,16 @@ public class ScreenCaptureService extends Service {
                     public void onFrame(byte[] aac, long ptsUs) {
                         if (!audioWanted || audioCapture == null || !muxer.isReady()) {
                             return;
+                        }
+                        if (!streamManager.isAudioActive()) {
+                            // 视频轨重配（旋转、改分辨率）后时间轴从零重来，音频必须跟着重新对齐并再播一次
+                            // init，否则网页端拿旧零点一直超速追，听感就是发紧、和画面对不上
+                            long base = streamManager.getBasePtsUs();
+                            if (base <= 0) {
+                                return;
+                            }
+                            muxer.anchor(base);
+                            streamManager.onAudioStarted(muxer.getMimeType(), muxer.getInitSegment());
                         }
                         streamManager.onRawAudioFrame(aac, ptsUs);
                         byte[] fragment = muxer.createFragment(aac, ptsUs);
@@ -292,10 +384,25 @@ public class ScreenCaptureService extends Service {
                 manager.deleteNotificationChannel(LEGACY_CHANNEL_ID);
             }
         }
+        Notification notification = buildNotification();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        } else {
+            startForeground(NOTIFICATION_ID, notification);
+        }
+    }
+
+    /**
+     * 常驻通知内容。两种状态都能一键停止：正在推流时提示「正在被观看」，
+     * 待命中如实写「保留授权等待重连」，用户不想留着就点掉，不存在无感的后台保活。
+     */
+    private Notification buildNotification() {
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(getString(R.string.screen_cast))
-                .setContentText(getString(R.string.screen_cast_notification))
+                .setContentText(getString(idle ? R.string.screen_cast_notification_idle
+                        : R.string.screen_cast_notification))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
@@ -307,12 +414,16 @@ public class ScreenCaptureService extends Service {
             builder.setContentIntent(PendingIntent.getActivity(this, 0, open,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         }
-        Notification notification = builder.build();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+        return builder.build();
+    }
+
+    private void refreshNotification() {
+        try {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.notify(NOTIFICATION_ID, buildNotification());
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -359,12 +470,18 @@ public class ScreenCaptureService extends Service {
      * 由编码器的 {@code max-fps-to-encoder} 兜底限帧。
      */
     /**
-     * AUTO_MIRROR + ROTATES_WITH_CONTENT(1&lt;&lt;7)：后者让虚拟屏的 orientation 跟随主屏，
-     * 否则在旋转过的平板（主屏 orientation=ROT_270、虚拟屏=0）上华为会把 layer stack
-     * 非等比裁一块出来，接收端只能看到 2/3 画面。常量用字面量避免 compileSdk 版本差异。
+     * 只要 AUTO_MIRROR，**不能**加 ROTATES_WITH_CONTENT(1&lt;&lt;7)。虚拟屏是按
+     * {@code getRealMetrics} 的<b>当前</b>（已随转屏交换过宽高）尺寸创建的，系统再对这个
+     * 虚拟屏施加一次与主屏相同的旋转，等于转了两次：实测横屏平板（主屏 rotation=ROT_90、
+     * 虚拟屏 2560x1600）出来的码流里，横屏 UI 被顺时针躺倒 90°，左右各一条黑边。
+     *
+     * <p>早年加这个 flag 是为了绕开「旋转后的平板只镜像到 2/3 画面」——那次的根因是虚拟屏
+     * 尺寸停在转屏前的竖屏、和 layer stack 不匹配而被非等比裁切。现在转屏会走
+     * {@link #restartCapture()} 做 resize + setSurface，尺寸始终跟主屏一致，裁切条件已不存在，
+     * 而双重旋转是这里唯一会让画面躺倒的原因。</p>
      */
     private static final int VIRTUAL_DISPLAY_FLAGS =
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR | (1 << 7);
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR;
 
     private VirtualDisplay createVirtualDisplay(MediaProjection projection,
                                                 int width, int height, int fps,
@@ -427,6 +544,7 @@ public class ScreenCaptureService extends Service {
         if (projection == null) {
             throw new IOException("MediaProjection unavailable");
         }
+        instance = this;
 
         codecThread = new HandlerThread("screen-codec");
         codecThread.start();
@@ -490,9 +608,14 @@ public class ScreenCaptureService extends Service {
         int wantH;
         int wantFps;
         if (highQuality) {
-            // 软件内投屏：对端硬解，局域网带宽充足，直接给整屏尺寸，再由编码器能力等比压缩
-            wantW = screenW;
-            wantH = screenH;
+            // 软件内投屏也要按长边封顶：对端常常是电脑（LANShare-RS 用 openh264 **软解**），
+            // 帧越大那边解码越慢，转屏后尤其明显。能力表只压高度（海思高 ≤2160）不压宽度，
+            // 所以横屏时整屏 2560x1600 会被原样收下——实测这台 OMX.hisi.video.encoder.avc
+            // 在 2560x1600 上 configureCodec 直接回 -38（EINVAL），画面卡在转屏前那一帧。
+            // 封顶到 2160 后横竖屏都是同一量级（1344x2160 / 2160x1344）。
+            int target = Math.min(longSide, MAX_CAST_LONG_SIDE);
+            wantW = Math.max(2, (int) ((long) screenW * target / longSide) & ~1);
+            wantH = Math.max(2, (int) ((long) screenH * target / longSide) & ~1);
             // 帧率也按设备走：60Hz 屏给 60，120Hz 屏封顶 60，不给低刷屏强塞高帧率
             wantFps = Math.min(FPS_HIGH, Math.round(displayRefreshRate()));
         } else {
@@ -626,8 +749,22 @@ public class ScreenCaptureService extends Service {
      * 变化自动重建解码器。只在事件发生时做一次，稳态帧路径完全不变。</p>
      */
     private void restartCapture() {
+        // 先把旧链路的句柄摘走：buildCapture 会覆写这几个字段，而旧的必须等虚拟屏
+        // 指向新 surface 之后再拆。反过来（先拆后建）会让合成器在这段空窗里对着
+        // 已 abandon 的 surface 反复取帧——实测横屏重配后刷屏
+        // "ANativeWindow::dequeueBuffer failed for display [LANShareScreen] error -19"，
+        // 画面卡在转屏前那一帧。
+        H264StreamDrainer oldDrainer = drainer;
+        Thread oldThread = drainThread;
+        GlScreenRelay oldRelay = relay;
+        MediaCodec oldEncoder = encoder;
+        Surface oldInput = inputSurface;
+        drainer = null;
+        drainThread = null;
+        relay = null;
+        encoder = null;
+        inputSurface = null;
         try {
-            teardownCapture();
             CaptureSetup setup = buildCapture();
             if (virtualDisplay == null) {
                 throw new IOException("VirtualDisplay 已释放，无法复用");
@@ -635,11 +772,20 @@ public class ScreenCaptureService extends Service {
             virtualDisplay.resize(setup.displayW, setup.displayH,
                     getResources().getDisplayMetrics().densityDpi);
             virtualDisplay.setSurface(setup.surface);
+            releaseChain(oldDrainer, oldThread, oldRelay, oldEncoder, oldInput);
             android.util.Log.d("ScreenCaptureService", "capture reconfigured source="
                     + sourceW + "x" + sourceH + " encode=" + width + "x" + height
                     + " display=" + displayW + "x" + displayH + " reuseVD=true");
         } catch (Throwable e) {
             android.util.Log.w("ScreenCaptureService", "capture reconfigure failed: " + e);
+            // 新链路没建起来（或建了一半）：清掉它，把旧句柄放回去继续推流——
+            // 用转屏前的尺寸继续跑，也比整个会话报错退出好。
+            releaseChain(drainer, drainThread, relay, encoder, inputSurface);
+            drainer = oldDrainer;
+            drainThread = oldThread;
+            relay = oldRelay;
+            encoder = oldEncoder;
+            inputSurface = oldInput;
             // 只有 Android 13 及以下还能靠重建虚拟屏兜底；14+ 重建等价于一次新会话，
             // 系统必然再要一次同意，不如明确结束，让用户主动重新发起。
             if (Build.VERSION.SDK_INT < 34) {
@@ -665,41 +811,119 @@ public class ScreenCaptureService extends Service {
      * 状态：旋转重配要用同一个 VirtualDisplay 做 resize + setSurface。
      */
     private void teardownCapture() {
-        if (drainer != null) {
-            drainer.stop();
-            drainer = null;
+        releaseChain(drainer, drainThread, relay, encoder, inputSurface);
+        drainer = null;
+        drainThread = null;
+        relay = null;
+        encoder = null;
+        inputSurface = null;
+    }
+
+    /**
+     * 释放「输出泵 → GL 中继 → 编码器 → 输入面」这条采集链路。顺序不能变：中继的
+     * EGLSurface 是编码器输入 Surface 的消费者，必须先于编码器释放。
+     *
+     * <p>参数显式传入而不是读字段，是因为 {@link #restartCapture()} 要在虚拟屏换绑
+     * <b>之后</b>才拆旧链路，此时字段已经指向新链路。</p>
+     */
+    private static void releaseChain(H264StreamDrainer activeDrainer, Thread activeThread,
+            GlScreenRelay activeRelay, MediaCodec activeEncoder, Surface activeInput) {
+        if (activeDrainer != null) {
+            activeDrainer.stop();
         }
-        if (drainThread != null) {
-            drainThread.interrupt();
+        if (activeThread != null) {
+            activeThread.interrupt();
             try {
-                drainThread.join(1000);
+                activeThread.join(1000);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            drainThread = null;
         }
-        // 中继的 EGLSurface 是编码器输入 Surface 的消费者，必须先于编码器释放
-        if (relay != null) {
-            relay.stop();
-            relay = null;
+        if (activeRelay != null) {
+            activeRelay.stop();
         }
-        if (encoder != null) {
+        if (activeEncoder != null) {
             try {
-                encoder.stop();
+                activeEncoder.stop();
             } catch (Exception ignored) {
             }
-            encoder.release();
-            encoder = null;
+            activeEncoder.release();
         }
-        if (inputSurface != null) {
-            inputSurface.release();
-            inputSurface = null;
+        if (activeInput != null) {
+            activeInput.release();
         }
+    }
+
+    /**
+     * 会话结束后进入待命：拆掉编码器 / GL 中继 / 输出泵，并断开虚拟屏的输出面，
+     * 但<b>保留</b> MediaProjection 与 VirtualDisplay。Android 14 起「一次授权等于一次
+     * {@code createVirtualDisplay}」，只要这两样不释放，同一台设备很快重连时只需
+     * {@link #restartCapture()} 重建编码链路，用户不必再点一次系统录屏弹窗。
+     *
+     * <p>待命窗口由设置里的保活分钟数决定，超时或被用户点通知上的「停止」就彻底结束；
+     * 待命期间不再产生任何帧，也不占编码器和网络。</p>
+     */
+    private synchronized void enterIdle() {
+        if (idle) {
+            return;
+        }
+        if (virtualDisplay == null || projection == null) {
+            // 没有可保留的授权，这次结束就是彻底结束
+            stopSelf();
+            return;
+        }
+        int minutes = CastAuth.keepAliveMinutes(this);
+        Handler handler = codecHandler;
+        if (minutes <= 0 || handler == null) {
+            stopSelf();
+            return;
+        }
+        idle = true;
+        running = false;
+        audioWanted = false;
+        handler.removeCallbacks(displayCheck);
+        stopAudio();
+        try {
+            virtualDisplay.setSurface(null);
+        } catch (Throwable ignored) {
+        }
+        teardownCapture();
+        // 对网页端和主界面如实报「已停」：待命期间确实没有流在推
+        streamManager.onCaptureStopped();
+        handler.removeCallbacks(idleStopTask);
+        handler.postDelayed(idleStopTask, minutes * 60_000L);
+        android.util.Log.d("ScreenCaptureService", "capture idle, keep consent " + minutes + "min");
+        refreshNotification();
+    }
+
+    /** 待命中被重新拉起：复用同一条虚拟屏重建编码链路，不需要新的系统授权 */
+    private synchronized void resumeIdle(boolean wantHighQuality, boolean wantAudio) {
+        Handler handler = codecHandler;
+        if (handler != null) {
+            handler.removeCallbacks(idleStopTask);
+            handler.removeCallbacks(displayCheck);
+        }
+        idle = false;
+        highQuality = wantHighQuality;
+        audioWanted = wantAudio;
+        running = true;
+        // buildCapture 会按<b>当前</b>屏幕尺寸重算，待命期间转过的屏也会在这里跟上
+        restartCapture();
+        if (handler != null && audioWanted) {
+            handler.post(this::applyAudio);
+        }
+        android.util.Log.d("ScreenCaptureService", "capture resumed from idle highQuality="
+                + highQuality);
+        refreshNotification();
     }
 
     @Override
     public void onDestroy() {
         running = false;
+        idle = false;
+        if (instance == this) {
+            instance = null;
+        }
         audioWanted = false;
         stopAudio();
         if (displayListener != null) {
@@ -711,6 +935,7 @@ public class ScreenCaptureService extends Service {
         }
         if (codecHandler != null) {
             codecHandler.removeCallbacks(displayCheck);
+            codecHandler.removeCallbacks(idleStopTask);
         }
         teardownCapture();
         if (virtualDisplay != null) {

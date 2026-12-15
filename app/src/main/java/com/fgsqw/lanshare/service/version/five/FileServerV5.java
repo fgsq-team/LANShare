@@ -99,7 +99,8 @@ public class FileServerV5 {
                                    CustomDataOutputStream outputStream) throws IOException {
         // 请求配置（audio/name/highQuality）， audio 由被控方按自身采集能力决定
         inputStream.readString();
-        boolean agreed = ScreenCastControlRequest.confirm(lanService, fromDevice.getDevName());
+        boolean agreed = ScreenCastControlRequest.confirm(
+                lanService, fromDevice.getDevName(), fromDevice.getUniqueUUid());
         outputStream.writeInt(agreed ? LCmd.FS_AGREE : LCmd.FS_NOT_AGREE);
         outputStream.flush();
         if (!agreed) {
@@ -110,7 +111,7 @@ public class FileServerV5 {
             return;
         }
         // 用户已同意：这条连接直接转成推流/接收触控的会话
-        ScreenCastSender.startAccepted(fromDevice, socket, inputStream);
+        ScreenCastSender.startAccepted(fromDevice, socket);
     }
 
     /**
