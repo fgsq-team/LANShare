@@ -7,23 +7,29 @@
     android:layout_height="?attr/actionBarSize"
     android:background="?attr/toolbarBackground"
     android:elevation="0dp"
-    app:titleTextColor="?attr/toolbarTextColor"
-    android:fitsSystemWindows="true">
+    android:fitsSystemWindows="true"
+    app:contentInsetStartWithNavigation="0dp"
+    app:titleTextColor="?attr/toolbarTextColor">
 
+    <!-- contentInsetStartWithNavigation 归零：默认值 72dp 会和下面 RelativeLayout 的 16dp
+         内边距叠加，标题被推到 88dp，和正文的 16dp 完全对不齐。归零后正好落在 56+16=72dp。 -->
     <RelativeLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:paddingStart="16dp"
         android:paddingEnd="8dp">
 
-        <!-- 左侧：应用名和IP -->
+        <!-- 左侧：应用名和IP。clipChildren 关掉，否则胶囊的负左边距会让它画到本布局边界外，
+             左端圆角被直接裁平。 -->
         <LinearLayout
             android:id="@+id/main_ip_layout"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_alignParentStart="true"
             android:layout_centerVertical="true"
-            android:gravity="center_vertical"
+            android:clipChildren="false"
             android:orientation="vertical"
             tools:ignore="RelativeOverlap">
 
@@ -31,29 +37,41 @@
                 android:id="@+id/main_name"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:letterSpacing="0.02"
                 android:text="@string/app_name"
                 android:textColor="?attr/toolbarTextColor"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.02" />
+                android:textSize="17sp"
+                android:textStyle="bold" />
 
+            <!-- 地址做成胶囊：原来是一行裸文本，看不出能点（点击弹二维码、长按复制）。
+                 负左边距抵掉自身的 8dp 内边距，让胶囊里的文字和上面的应用名左沿对齐。
+                 默认是「未获取到 IP」的占位样式（灰底灰字），DataCenterActivity.updateIP() 拿到地址后
+                 才换成主色胶囊；不再靠隐藏来避让空状态，否则地址到达时整块会跳一下。 -->
             <TextView
                 android:id="@+id/main_ip"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:maxWidth="200dp"
+                android:layout_marginStart="-8dp"
+                android:layout_marginLeft="-8dp"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/chip_background_muted"
                 android:ellipsize="middle"
+                android:paddingLeft="8dp"
+                android:paddingTop="2dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="2dp"
+                android:maxWidth="200dp"
                 android:singleLine="true"
-                android:textColor="?attr/android:textColorSecondary"
-                android:textSize="13sp" />
+                android:text="@string/ip_not_ready"
+                android:textColor="?attr/itemTextColor"
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- 右侧：扫码和开关 -->
         <LinearLayout
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 

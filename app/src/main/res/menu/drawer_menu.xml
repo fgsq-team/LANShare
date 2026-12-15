@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 侧边栏的功能入口。分组标题必须写成 <item><menu> 的嵌套结构：NavigationView 只把
+     "带子菜单的 item" 当分节头渲染，<group android:title> 的标题会被直接忽略（第一版就是这么写的，
+     结果十项平铺、四段分组全部看不见）。
+     子项 id 沿用原 toolbar_menu，点击直接走 DataCenterActivity.onMenuItemClick，一份分派两处用。
+     不放 android:icon：minSdk 14 上框架解析矢量图会崩（见 DataCenterActivity.initView 里
+     那颗删除按钮的注释），纯文字反而和其余列表一致。 -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/drawer_group_remote"
+        android:title="@string/drawer_group_remote">
+        <menu>
+            <item
+                android:id="@+id/menu_screen_cast"
+                android:title="@string/screen_cast" />
+            <item
+                android:id="@+id/menu_cast_to_device"
+                android:title="@string/screen_cast_to_device" />
+            <item
+                android:id="@+id/menu_drawing"
+                android:title="@string/remote_drawing" />
+        </menu>
+    </item>
+
+    <item
+        android:id="@+id/drawer_group_share"
+        android:title="@string/drawer_group_share">
+        <menu>
+            <item
+                android:id="@+id/menu_web_manager"
+                android:title="@string/web_client_management" />
+            <item
+                android:id="@+id/menu_file_sync"
+                android:title="@string/media_sharing_amnagement" />
+        </menu>
+    </item>
+
+    <item
+        android:id="@+id/drawer_group_files"
+        android:title="@string/drawer_group_files">
+        <menu>
+            <!-- 这三项跟着文件页签走，可见性由 syncDrawerItems() 同步 -->
+            <item
+                android:id="@+id/menu_sort_file_type"
+                android:title="@string/sort_file_type"
+                android:visible="false" />
+            <item
+                android:id="@+id/menu_search_file_types"
+                android:title="@string/search_file_types"
+                android:visible="false" />
+            <item
+                android:id="@+id/menu_update_apps"
+                android:title="@string/update_apps_from_other_device"
+                android:visible="false" />
+        </menu>
+    </item>
+
+    <item
+        android:id="@+id/drawer_group_other"
+        android:title="@string/drawer_group_other">
+        <menu>
+            <item
+                android:id="@+id/menu_delete_message"
+                android:title="@string/delete_message" />
+            <item
+                android:id="@+id/menu_setting"
+                android:title="@string/setting" />
+            <item
+                android:id="@+id/menu_about"
+                android:title="@string/about" />
+            <item
+                android:id="@+id/menu_exit"
+                android:title="@string/exit" />
+        </menu>
+    </item>
+
+</menu>

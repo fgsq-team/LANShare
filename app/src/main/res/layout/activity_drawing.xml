@@ -40,7 +40,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:padding="2dp"
-                    app:srcCompat="@drawable/ic_exit"
+                    app:srcCompat="@drawable/ic_arrow_back"
                     app:tint="?attr/iconColor" />
 
                 <TextView

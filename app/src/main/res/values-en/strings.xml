@@ -21,6 +21,9 @@
     <string name="version">V0.0.1_beta</string>
     <string name="privacy">Privacy Statement</string>
     <string name="join_group">Join QQ Group</string>
+    <string name="reward_support">Buy me a coffee</string>
+    <string name="about_section_links">Downloads &amp; Updates</string>
+    <string name="about_section_feedback">Help &amp; Feedback</string>
     <string name="lan_not_device">No devices found in the local network</string>
     <string name="send_message_hint">Long press for clipboard</string>
     <string name="cancelled">Cancelled</string>
@@ -208,6 +211,41 @@
     <string name="file_deletion_is_irreversible">File deletion is irreversible. Do you want to continue with the
         selected files?
     </string>
+    <string name="delete_file">Delete file</string>
+    <string name="delete_file_notice">%1$s\n%2$s\n\nDeleting removes %3$s from this device permanently and deletes this
+        message as well. Only this device is affected; the copy on the other device stays.
+    </string>
+    <string name="delete_folder_contents">the folder and everything inside it</string>
+    <string name="delete_single_file">this file</string>
+    <string name="delete_file_done">File and message deleted</string>
+    <string name="this_message_has_no_local_file">This message has no local file to delete</string>
+    <string name="drawer_title">Tools</string>
+    <string name="drawer_group_remote">Remote control</string>
+    <string name="drawer_group_share">Sharing</string>
+    <string name="drawer_group_files">File tools</string>
+    <string name="drawer_group_other">General</string>
+    <string name="remote_drawing">Remote drawing</string>
+    <string name="sort_file_type">File sort order</string>
+    <string name="search_file_types">Search file categories</string>
+    <string name="update_apps_from_other_device">Get app updates from another device</string>
+    <string name="exit_app_confirm">Exiting stops the background service and interrupts transfers in progress. Exit anyway?</string>
+    <string name="screen_cast_to_device">Control device</string>
+    <string name="device_actions">Device actions</string>
+    <string name="ip_not_ready">No IP address</string>
+    <string name="ip_not_ready_hint">The local network address is not available yet. It appears once you join a Wi-Fi or hotspot</string>
+    <string name="setting_cat_general">General</string>
+    <string name="setting_cat_general_desc">Device name, theme, notifications and UI</string>
+    <string name="setting_cat_network">Network &amp; transfer</string>
+    <string name="setting_cat_network_desc">Ports, encryption and web service</string>
+    <string name="setting_cat_cast">Screen cast &amp; control</string>
+    <string name="setting_cat_cast_desc">Auth keep-alive, trusted devices, remote keyboard</string>
+    <string name="setting_cat_media">Media</string>
+    <string name="setting_cat_media_desc">Gallery, player and media sync</string>
+    <string name="setting_cat_file">Files</string>
+    <string name="setting_cat_file_desc">Save paths, category saving and hidden files</string>
+    <string name="setting_cat_broadcast">Broadcast &amp; sync</string>
+    <string name="setting_cat_broadcast_desc">Broadcast messages, sync and mute</string>
+    <string name="drawer_subtitle">LAN sharing</string>
     <string name="Input_cannot_be_empty">Input cannot be empty</string>
     <string name="all_devices">All devices</string>
     <string name="text_length_max_700">Clipboard character length cannot exceed 700</string>

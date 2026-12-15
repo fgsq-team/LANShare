@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 关于页：顶部栏沿用设置页那一套（返回箭头 + 20sp 标题），正文改成和侧边栏、设置页统一的
+     「分节标题 + 描边卡片 + 图标条目」结构。原来两个卡片都是 colorSurface 底、0dp 阴影，
+     白底上完全看不出边界，这次全部换成 MaterialCardView 的 1dp dividerColor 描边。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -30,7 +33,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:padding="2dp"
-                app:srcCompat="@drawable/ic_exit"
+                app:srcCompat="@drawable/ic_arrow_back"
                 app:tint="?attr/iconColor" />
 
             <TextView
@@ -50,380 +53,386 @@
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fillViewport="true">
+        android:fillViewport="true"
+        android:scrollbars="none">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_horizontal"
             android:orientation="vertical"
             android:padding="16dp">
 
-            <!-- Logo 和版本信息卡片 -->
-            <androidx.cardview.widget.CardView
+            <!-- ====== 应用信息 ====== -->
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="20dp"
                 app:cardBackgroundColor="?attr/colorSurface"
                 app:cardCornerRadius="20dp"
-                app:cardElevation="0dp">
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/dividerColor"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center"
+                    android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:padding="24dp">
+                    android:paddingLeft="20dp"
+                    android:paddingTop="26dp"
+                    android:paddingRight="20dp"
+                    android:paddingBottom="22dp">
 
+                    <!-- 连点三次 Logo 才显示机型信息，所以这块文字默认占位隐藏 -->
                     <ImageView
                         android:id="@+id/about_logo"
-                        android:layout_width="80dp"
-                        android:layout_height="80dp"
+                        android:layout_width="76dp"
+                        android:layout_height="76dp"
                         android:background="@drawable/focused_background"
                         android:clickable="true"
                         android:focusable="true"
+                        android:padding="2dp"
                         android:src="@mipmap/ic_launcher_round" />
 
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="14dp"
+                        android:letterSpacing="0.02"
+                        android:text="@string/app_name"
+                        android:textColor="?attr/toolbarTextColor"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <!-- 版本号做成胶囊，和顶栏那颗 IP 胶囊同一套配色 -->
                     <TextView
                         android:id="@+id/about_version_name"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/chip_background"
+                        android:paddingLeft="10dp"
+                        android:paddingTop="3dp"
+                        android:paddingRight="10dp"
+                        android:paddingBottom="3dp"
                         android:text="@string/version"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/aboutTextView1"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="14sp" />
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="12sp" />
 
                     <TextView
                         android:id="@+id/about_build_name"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center"
                         android:textColor="?attr/textTertiaryColor"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        android:visibility="gone" />
 
                 </LinearLayout>
 
-            </androidx.cardview.widget.CardView>
+            </com.google.android.material.card.MaterialCardView>
 
-            <!-- 功能列表卡片 -->
-            <androidx.cardview.widget.CardView
+            <!-- ====== 获取与更新 ====== -->
+            <TextView
+                style="@style/Widget.App.SectionTitle"
+                android:text="@string/about_section_links" />
+
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="20dp"
                 app:cardBackgroundColor="?attr/colorSurface"
                 app:cardCornerRadius="16dp"
-                app:cardElevation="0dp">
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/dividerColor"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingTop="8dp"
-                    android:paddingBottom="8dp">
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp">
 
                     <!-- 官网 -->
-                    <RelativeLayout
+                    <LinearLayout
                         android:id="@+id/about_official_website"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp">
+                        style="@style/Widget.App.ListRow">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentStart="true"
-                            android:layout_centerVertical="true"
-                            android:text="@string/official_website"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp" />
+                        <FrameLayout style="@style/Widget.App.ListRowIcon">
+
+                            <ImageView
+                                style="@style/Widget.App.ListRowGlyph"
+                                app:srcCompat="@drawable/ic_drawer_web"
+                                app:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout style="@style/Widget.App.ListRowText">
+
+                            <TextView
+                                style="@style/Widget.App.ListRowTitle"
+                                android:text="@string/official_website" />
+                        </LinearLayout>
 
                         <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_alignParentEnd="true"
-                            android:layout_centerVertical="true"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
                             app:srcCompat="@drawable/ic_next"
                             app:tint="?attr/textTertiaryColor" />
 
-                    </RelativeLayout>
+                    </LinearLayout>
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
-                        android:layout_marginEnd="16dp"
-                        android:background="?attr/dividerColor" />
+                    <View style="@style/Widget.App.ListDivider" />
 
                     <!-- GitHub -->
-                    <RelativeLayout
+                    <LinearLayout
                         android:id="@+id/about_github"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp">
+                        style="@style/Widget.App.ListRow">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentStart="true"
-                            android:layout_centerVertical="true"
-                            android:text="@string/github"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp" />
+                        <FrameLayout style="@style/Widget.App.ListRowIcon">
+
+                            <ImageView
+                                style="@style/Widget.App.ListRowGlyph"
+                                app:srcCompat="@drawable/ic_about_github"
+                                app:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout style="@style/Widget.App.ListRowText">
+
+                            <TextView
+                                style="@style/Widget.App.ListRowTitle"
+                                android:text="@string/github" />
+                        </LinearLayout>
 
                         <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_alignParentEnd="true"
-                            android:layout_centerVertical="true"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
                             app:srcCompat="@drawable/ic_next"
                             app:tint="?attr/textTertiaryColor" />
 
-                    </RelativeLayout>
+                    </LinearLayout>
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
-                        android:layout_marginEnd="16dp"
-                        android:background="?attr/dividerColor" />
+                    <View style="@style/Widget.App.ListDivider" />
 
                     <!-- 检查更新 -->
-                    <RelativeLayout
+                    <LinearLayout
                         android:id="@+id/about_update_version"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp">
+                        style="@style/Widget.App.ListRow">
 
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentStart="true"
-                            android:layout_centerVertical="true"
-                            android:text="@string/check_update"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp" />
+                        <FrameLayout style="@style/Widget.App.ListRowIcon">
+
+                            <ImageView
+                                style="@style/Widget.App.ListRowGlyph"
+                                app:srcCompat="@drawable/ic_drawer_download"
+                                app:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout style="@style/Widget.App.ListRowText">
+
+                            <TextView
+                                style="@style/Widget.App.ListRowTitle"
+                                android:text="@string/check_update" />
+                        </LinearLayout>
 
                         <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_alignParentEnd="true"
-                            android:layout_centerVertical="true"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
                             app:srcCompat="@drawable/ic_next"
                             app:tint="?attr/textTertiaryColor" />
 
-                    </RelativeLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
-                        android:layout_marginEnd="16dp"
-                        android:background="?attr/dividerColor" />
-
-                    <!-- 使用帮助 -->
-                    <RelativeLayout
-                        android:id="@+id/about_help"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentStart="true"
-                            android:layout_centerVertical="true"
-                            android:text="@string/help"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp" />
-
-                        <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_alignParentEnd="true"
-                            android:layout_centerVertical="true"
-                            app:srcCompat="@drawable/ic_next"
-                            app:tint="?attr/textTertiaryColor" />
-
-                    </RelativeLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
-                        android:layout_marginEnd="16dp"
-                        android:background="?attr/dividerColor" />
-
-                    <!-- 隐私声明 -->
-                    <RelativeLayout
-                        android:id="@+id/about_privacy"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentStart="true"
-                            android:layout_centerVertical="true"
-                            android:text="@string/privacy"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp" />
-
-                        <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_alignParentEnd="true"
-                            android:layout_centerVertical="true"
-                            app:srcCompat="@drawable/ic_next"
-                            app:tint="?attr/textTertiaryColor" />
-
-                    </RelativeLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
-                        android:layout_marginEnd="16dp"
-                        android:background="?attr/dividerColor" />
-
-                    <!-- 加入QQ群 -->
-                    <RelativeLayout
-                        android:id="@+id/about_group"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentStart="true"
-                            android:layout_centerVertical="true"
-                            android:text="@string/join_group"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp" />
-
-                        <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_alignParentEnd="true"
-                            android:layout_centerVertical="true"
-                            app:srcCompat="@drawable/ic_next"
-                            app:tint="?attr/textTertiaryColor" />
-
-                    </RelativeLayout>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginStart="16dp"
-                        android:layout_marginEnd="16dp"
-                        android:background="?attr/dividerColor" />
-
-                    <!-- 上传日志 (隐藏) -->
-                    <RelativeLayout
-                        android:id="@+id/about_upload_logs"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp"
-                        android:visibility="gone">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentStart="true"
-                            android:layout_centerVertical="true"
-                            android:text="@string/upload_logs"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp" />
-
-                        <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_alignParentEnd="true"
-                            android:layout_centerVertical="true"
-                            app:srcCompat="@drawable/ic_next"
-                            app:tint="?attr/textTertiaryColor" />
-
-                    </RelativeLayout>
-
-                    <!-- 打赏支持 -->
-                    <RelativeLayout
-                        android:id="@+id/about_reward"
-                        android:layout_width="match_parent"
-                        android:layout_height="56dp"
-                        android:background="?android:attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:paddingStart="16dp"
-                        android:paddingEnd="16dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_alignParentStart="true"
-                            android:layout_centerVertical="true"
-                            android:text="打赏支持"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="16sp" />
-
-                        <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:layout_alignParentEnd="true"
-                            android:layout_centerVertical="true"
-                            app:srcCompat="@drawable/ic_next"
-                            app:tint="?attr/textTertiaryColor" />
-
-                    </RelativeLayout>
+                    </LinearLayout>
 
                 </LinearLayout>
 
-            </androidx.cardview.widget.CardView>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ====== 帮助与反馈 ====== -->
+            <TextView
+                style="@style/Widget.App.SectionTitle"
+                android:text="@string/about_section_feedback" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                app:cardBackgroundColor="?attr/colorSurface"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/dividerColor"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp">
+
+                    <!-- 使用帮助 -->
+                    <LinearLayout
+                        android:id="@+id/about_help"
+                        style="@style/Widget.App.ListRow">
+
+                        <FrameLayout style="@style/Widget.App.ListRowIcon">
+
+                            <ImageView
+                                style="@style/Widget.App.ListRowGlyph"
+                                app:srcCompat="@drawable/ic_about_help"
+                                app:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout style="@style/Widget.App.ListRowText">
+
+                            <TextView
+                                style="@style/Widget.App.ListRowTitle"
+                                android:text="@string/help" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            app:srcCompat="@drawable/ic_next"
+                            app:tint="?attr/textTertiaryColor" />
+
+                    </LinearLayout>
+
+                    <View style="@style/Widget.App.ListDivider" />
+
+                    <!-- 隐私声明 -->
+                    <LinearLayout
+                        android:id="@+id/about_privacy"
+                        style="@style/Widget.App.ListRow">
+
+                        <FrameLayout style="@style/Widget.App.ListRowIcon">
+
+                            <ImageView
+                                style="@style/Widget.App.ListRowGlyph"
+                                app:srcCompat="@drawable/ic_about_privacy"
+                                app:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout style="@style/Widget.App.ListRowText">
+
+                            <TextView
+                                style="@style/Widget.App.ListRowTitle"
+                                android:text="@string/privacy" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            app:srcCompat="@drawable/ic_next"
+                            app:tint="?attr/textTertiaryColor" />
+
+                    </LinearLayout>
+
+                    <View style="@style/Widget.App.ListDivider" />
+
+                    <!-- 加入QQ群 -->
+                    <LinearLayout
+                        android:id="@+id/about_group"
+                        style="@style/Widget.App.ListRow">
+
+                        <FrameLayout style="@style/Widget.App.ListRowIcon">
+
+                            <ImageView
+                                style="@style/Widget.App.ListRowGlyph"
+                                app:srcCompat="@drawable/ic_about_group"
+                                app:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout style="@style/Widget.App.ListRowText">
+
+                            <TextView
+                                style="@style/Widget.App.ListRowTitle"
+                                android:text="@string/join_group" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            app:srcCompat="@drawable/ic_next"
+                            app:tint="?attr/textTertiaryColor" />
+
+                    </LinearLayout>
+
+                    <View style="@style/Widget.App.ListDivider" />
+
+                    <!-- 打赏支持 -->
+                    <LinearLayout
+                        android:id="@+id/about_reward"
+                        style="@style/Widget.App.ListRow">
+
+                        <FrameLayout style="@style/Widget.App.ListRowIcon">
+
+                            <ImageView
+                                style="@style/Widget.App.ListRowGlyph"
+                                app:srcCompat="@drawable/ic_about_reward"
+                                app:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout style="@style/Widget.App.ListRowText">
+
+                            <TextView
+                                style="@style/Widget.App.ListRowTitle"
+                                android:text="@string/reward_support" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            app:srcCompat="@drawable/ic_next"
+                            app:tint="?attr/textTertiaryColor" />
+
+                    </LinearLayout>
+
+                    <View
+                        style="@style/Widget.App.ListDivider"
+                        android:visibility="gone" />
+
+                    <!-- 上传日志（默认隐藏，内部调试入口） -->
+                    <LinearLayout
+                        android:id="@+id/about_upload_logs"
+                        style="@style/Widget.App.ListRow"
+                        android:visibility="gone">
+
+                        <FrameLayout style="@style/Widget.App.ListRowIcon">
+
+                            <ImageView
+                                style="@style/Widget.App.ListRowGlyph"
+                                app:srcCompat="@drawable/ic_folder_upload"
+                                app:tint="?attr/colorPrimary" />
+                        </FrameLayout>
+
+                        <LinearLayout style="@style/Widget.App.ListRowText">
+
+                            <TextView
+                                style="@style/Widget.App.ListRowTitle"
+                                android:text="@string/upload_logs" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            app:srcCompat="@drawable/ic_next"
+                            app:tint="?attr/textTertiaryColor" />
+
+                    </LinearLayout>
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
 
             <!-- 版权信息 -->
             <TextView
                 android:id="@+id/about_copyright"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:layout_marginBottom="16dp"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="12dp"
+                android:gravity="center"
+                android:lineSpacingExtra="3dp"
                 android:text="@string/copyright"
                 android:textColor="?attr/textTertiaryColor"
                 android:textSize="12sp" />

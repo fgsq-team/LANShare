@@ -32,6 +32,7 @@ import com.fgsqw.lanshare.utils.PrefUtil;
 import com.fgsqw.lanshare.utils.ThreadUtils;
 import com.fgsqw.lanshare.web.LHttpServer;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class SettingActivity extends BaseActivity implements View.OnClickListener, CompoundButton.OnCheckedChangeListener,
@@ -104,6 +105,13 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     TextView tv_cast_trust;
     TextView tv_remote_keyboard;
 
+    // ====== 一级分类导航 ======
+    TextView setting_title;
+    ScrollView setting_scroll;
+    View setting_category_list;
+    final List<View> settingGroups = new ArrayList<>();
+    View currentGroup;
+
     PrefUtil prefUtil;
     boolean portUpdate = false;
 
@@ -114,6 +122,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         prefUtil = App.getPrefUtil();
         initView();
         initData();
+        initCategories();
     }
 
     public void initView() {
@@ -240,6 +249,54 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
 
     }
 
+    /**
+     * 一级分类：首页只展示 6 个分类，点进去才展开对应的条目。
+     * 条目本身仍然在同一个 Activity 里（各分类布局用 include 挂进来），
+     * 所以 bind() 和原有的监听器注册逻辑都不用动。
+     */
+    private void initCategories() {
+        setting_title = bind(R.id.setting_title);
+        setting_scroll = bind(R.id.setting_scroll);
+        setting_category_list = bind(R.id.setting_category_list);
+        settingGroups.add(bind(R.id.setting_group_general));
+        settingGroups.add(bind(R.id.setting_group_network));
+        settingGroups.add(bind(R.id.setting_group_cast));
+        settingGroups.add(bind(R.id.setting_group_media));
+        settingGroups.add(bind(R.id.setting_group_file));
+        settingGroups.add(bind(R.id.setting_group_broadcast));
+        bind(R.id.setting_cat_general).setOnClickListener(this);
+        bind(R.id.setting_cat_network).setOnClickListener(this);
+        bind(R.id.setting_cat_cast).setOnClickListener(this);
+        bind(R.id.setting_cat_media).setOnClickListener(this);
+        bind(R.id.setting_cat_file).setOnClickListener(this);
+        bind(R.id.setting_cat_broadcast).setOnClickListener(this);
+        showCategoryList();
+    }
+
+    private void openGroup(int groupId, int titleRes) {
+        View group = bind(groupId);
+        if (group == null) {
+            return;
+        }
+        currentGroup = group;
+        setting_category_list.setVisibility(View.GONE);
+        for (View item : settingGroups) {
+            item.setVisibility(item == group ? View.VISIBLE : View.GONE);
+        }
+        setting_title.setText(getString(titleRes));
+        setting_scroll.scrollTo(0, 0);
+    }
+
+    private void showCategoryList() {
+        currentGroup = null;
+        setting_category_list.setVisibility(View.VISIBLE);
+        for (View item : settingGroups) {
+            item.setVisibility(View.GONE);
+        }
+        setting_title.setText(getString(R.string.setting));
+        setting_scroll.scrollTo(0, 0);
+    }
+
     @SuppressLint("SetTextI18n")
     public void initData() {
         tv_dev_name.setText(prefUtil.getString(PreConfig.USER_NAME));
@@ -323,7 +380,32 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     public void onClick(View v) {
         switch (v.getId()) {
             case R.id.setting_exit_img: {
-                finish();
+                // 已经在某个分类里时先回分类首页；退出时走 onBackPressed 把 portUpdate 带回调用方
+                onBackPressed();
+                break;
+            }
+            case R.id.setting_cat_general: {
+                openGroup(R.id.setting_group_general, R.string.setting_cat_general);
+                break;
+            }
+            case R.id.setting_cat_network: {
+                openGroup(R.id.setting_group_network, R.string.setting_cat_network);
+                break;
+            }
+            case R.id.setting_cat_cast: {
+                openGroup(R.id.setting_group_cast, R.string.setting_cat_cast);
+                break;
+            }
+            case R.id.setting_cat_media: {
+                openGroup(R.id.setting_group_media, R.string.setting_cat_media);
+                break;
+            }
+            case R.id.setting_cat_file: {
+                openGroup(R.id.setting_group_file, R.string.setting_cat_file);
+                break;
+            }
+            case R.id.setting_cat_broadcast: {
+                openGroup(R.id.setting_group_broadcast, R.string.setting_cat_broadcast);
                 break;
             }
             case R.id.setting_theme: {
@@ -671,6 +753,11 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     @Override
 //调用onBackPressed()方法，点击返回键返回数据给上一个Activity
     public void onBackPressed() {
+        // 已经进入某个分类时，先退回一级分类列表，此时还不能结束 Activity
+        if (currentGroup != null) {
+            showCategoryList();
+            return;
+        }
         Intent intent = new Intent();
         intent.putExtra("portUpdate", portUpdate);
         setResult(1, intent);

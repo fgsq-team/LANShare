@@ -24,12 +24,15 @@
 
             <ImageView
                 android:id="@+id/photo_back_img"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
                 android:layout_alignParentStart="true"
                 android:layout_alignParentLeft="true"
                 android:layout_centerVertical="true"
-                app:srcCompat="@drawable/ic_back"
+                android:padding="2dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_arrow_back"
+                app:tint="?attr/iconColor"
                 android:visibility="gone" />
 
 

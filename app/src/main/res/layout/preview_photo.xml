@@ -49,7 +49,7 @@
                 android:paddingLeft="10dp"
                 android:paddingRight="10dp"
                 android:scaleType="centerInside"
-                app:srcCompat="@drawable/ic_back" />
+                app:srcCompat="@drawable/ic_arrow_back" />
 
         </FrameLayout>
 

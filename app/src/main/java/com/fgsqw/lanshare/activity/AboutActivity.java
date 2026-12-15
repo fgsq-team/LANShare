@@ -5,7 +5,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ImageView;
-import android.widget.RelativeLayout;
 import android.widget.TextView;
 import androidx.annotation.Nullable;
 import com.fgsqw.lanshare.App;
@@ -23,14 +22,14 @@ import com.fgsqw.lanshare.utils.mUtil;
 
 public class AboutActivity extends BaseActivity implements View.OnClickListener {
 
-    RelativeLayout aboutLayout;
-    RelativeLayout privacyLayout;
-    RelativeLayout groupLayout;
-    RelativeLayout aboutReward;
-    RelativeLayout aboutUpdateVersion;
-    RelativeLayout aboutOfficialWebsite;
-    RelativeLayout aboutGithub;
-    RelativeLayout aboutUploadLogs;
+    View aboutLayout;
+    View privacyLayout;
+    View groupLayout;
+    View aboutReward;
+    View aboutUpdateVersion;
+    View aboutOfficialWebsite;
+    View aboutGithub;
+    View aboutUploadLogs;
     ImageView exitImg;
     ImageView aboutLogo;
     TextView tvVersionName;
@@ -101,6 +100,7 @@ public class AboutActivity extends BaseActivity implements View.OnClickListener 
     public void showBuildInfo() {
         TextView textView = findViewById(R.id.about_build_name);
         textView.setText(mUtil.getBuildInfo(this));
+        textView.setVisibility(View.VISIBLE);
     }
 
     /**

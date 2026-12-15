@@ -559,6 +559,8 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
         PopupMenu popupMenu = new PopupMenu(Objects.requireNonNull(getContext()), view);
         popupMenu.getMenuInflater().inflate(R.menu.recy_menu, popupMenu.getMenu());
         popupMenu.setGravity(messageContent.isLeft() ? Gravity.START : Gravity.END);
+        // 「删除文件」只在本机确有可直接按路径删掉的那一份时才出现，理由见 `deletableFile`。
+        popupMenu.getMenu().findItem(R.id.menu_delete_file).setVisible(deletableFile(messageContent));
 
 //        if (messageContent instanceof MessageFileContent) {
 //            MessageFileContent fileContent = (MessageFileContent) messageContent;
@@ -575,6 +577,8 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
         popupMenu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == R.id.menu_delete) {
                 delMessage(messageContent, true);
+            } else if (item.getItemId() == R.id.menu_delete_file) {
+                deleteFileWithMessage(messageContent);
             } else if (item.getItemId() == R.id.menu_copy) {
                 // 复制文本
                 mUtil.copyString(messageContent.getContent(), getContext());
@@ -776,6 +780,67 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
         messageContentList.remove(messageContent);
         // 更新列表
         chatAdapter.refresh();
+    }
+
+    /**
+     * 这条气泡在本机有没有能直接按路径删掉的那一份。
+     * <p>
+     * 排除三类：没有落盘路径的、走 SAF 授权的（{@code MessageUriContent} 删它要 DocumentFile 且依赖
+     * 持久化权限，本项只处理真实文件路径）、以及只有一条流的（{@code MessageStreamContent}）。
+     * 另外发出去的文件夹指向用户自己的目录，递归删不可恢复，那种只给「删除」把消息撤走。
+     */
+    private static boolean deletableFile(MessageContent messageContent) {
+        if (!(messageContent instanceof MessageFileContent) || messageContent instanceof MessageUriContent
+                || messageContent instanceof MessageStreamContent) {
+            return false;
+        }
+        if (StringUtils.isEmpty(((MessageFileContent) messageContent).getPath())) {
+            return false;
+        }
+        return !(messageContent instanceof MessageFolderContent) || messageContent.isLeft();
+    }
+
+    /**
+     * 「删除文件」：本机那份文件与这条消息一起删掉，先确认。只动本机，对方设备上的那份不受影响。
+     * <p>
+     * 顺序是<b>先删文件、后撤记录</b>：文件被占用或没权限时把消息留着，用户看得见那条记录才知道要处理
+     * 什么；反过来只剩一个点开打不开的坏气泡，反而像是程序把东西弄丢了。文件已经不在了算成功
+     * （{@code FileUtil.deleteFile} 对不存在的路径返回 true），那正是想要的状态。
+     */
+    private void deleteFileWithMessage(MessageContent messageContent) {
+        if (!deletableFile(messageContent)) {
+            T.s(R.string.this_message_has_no_local_file);
+            return;
+        }
+        MessageFileContent fileContent = (MessageFileContent) messageContent;
+        String path = fileContent.getPath();
+        String what = getString(fileContent instanceof MessageFolderContent
+                ? R.string.delete_folder_contents : R.string.delete_single_file);
+        InfoDialog dialog = new InfoDialog(dataCenterActivity, R.style.AlertDialogTheme);
+        dialog.setTitle(getString(R.string.delete_file));
+        dialog.setText(getString(R.string.delete_file_notice, fileContent.getName(), path, what));
+        dialog.setOnClickListener(agree -> {
+            if (!agree) {
+                return;
+            }
+            // 递归删整个文件夹可能在主线程上卡住，放到工作线程，回到主线程再改列表。
+            ThreadUtils.runThread(() -> {
+                boolean deleted = FileUtil.deleteFile(new File(path));
+                ThreadUtils.threadUi(() -> {
+                    if (!deleted) {
+                        T.s(getString(R.string.file_deletion_failed) + " " + path);
+                        return;
+                    }
+                    delMessage(messageContent, true);
+                    if (messageContent instanceof MessageMediaContent || messageContent instanceof MessageAudioContent) {
+                        // 图库里的条目是媒体库索引的，文件没了它还留着：不扫一下就是一个点不开的死缩略图。
+                        ImageUtils.scannerImage(dataCenterActivity, path);
+                    }
+                    T.s(R.string.delete_file_done);
+                });
+            });
+        });
+        dialog.show();
     }
 
 

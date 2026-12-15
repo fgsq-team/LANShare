@@ -8,6 +8,9 @@
         android:id="@+id/menu_delete"
         android:title="@string/delete" />
     <item
+        android:id="@+id/menu_delete_file"
+        android:title="@string/delete_file" />
+    <item
         android:id="@+id/menu_copy"
         android:title="@string/copy_text" />
     <item
