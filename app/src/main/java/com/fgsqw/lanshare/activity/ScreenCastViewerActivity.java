@@ -6,20 +6,31 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.graphics.Color;
 import android.graphics.SurfaceTexture;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
@@ -29,6 +40,7 @@ import com.fgsqw.lanshare.service.LANService;
 import com.fgsqw.lanshare.stream.ScreenCastPending;
 import com.fgsqw.lanshare.stream.ScreenCastReceiver;
 import com.fgsqw.lanshare.toast.T;
+import com.fgsqw.lanshare.widget.TouchEchoView;
 
 import androidx.core.app.NotificationCompat;
 
@@ -58,8 +70,55 @@ public class ScreenCastViewerActivity extends Activity {
     private TextureView textureView;
     private TextView hintView;
     private TextView nameView;
+    /**
+     * 触摸层兼手指回声：事件照旧回传，同时在本机立刻画出手指位置。
+     * <p>画面要走完采集→编码→网络→解码才有反馈，回声让"摸到哪"零延迟可见，
+     * 这是感知延迟最直接的缓解；不喜欢可以在悬浮菜单里关掉。</p>
+     */
+    private TouchEchoView echoView;
+    /** 回声开关（记住上次选择） */
+    private boolean echoOn = true;
+    private TextView echoMenuItem;
+
+    /* --- 悬浮可拖动圆钮 + 可扩展弹出菜单 --- */
+    /** 悬浮圆钮本身，拖动它改变位置 */
+    private View floatToggle;
+    /** 弹出菜单：用 PopupWindow 才能浮在画面之上且不占布局、不影响触摸回传 */
+    private PopupWindow menuPopup;
+    /** 菜单里动态装菜单项的容器，addMenuItem 往这里加 */
+    private LinearLayout menuItems;
+    /** 圆钮上次停留的位置（按屏幕比例存），下次进入恢复到同一处 */
+    private SharedPreferences floatPrefs;
+    private static final String PREF_NAME = "cast_float";
+    private static final String PREF_X = "x_ratio";
+    private static final String PREF_Y = "y_ratio";
+    /** 手指回声开关 */
+    private static final String PREF_ECHO = "echo_on";
+    /** 拖动判定：移动超过这个距离算拖动，否则算点击（展开菜单） */
+    private int touchSlop;
+    private float downX;
+    private float downY;
+    private int downMarginX;
+    private int downMarginY;
+    private boolean dragging;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private ScreenCastReceiver receiver;
+    /** 触摸回传的 JSON 复用：每秒 60~120 帧，不复用会在 UI 线程堆出一堆短命对象 */
+    private final JSONObject touchJson = new JSONObject();
+    private final JSONArray touchPts = new JSONArray();
+    /** 触摸采集质量统计（每秒一行日志）：用来区分"采集丢点"和"注入节奏不对" */
+    private long diagAt;
+    private long diagLastPtTime;
+    private int diagEvents;
+    private int diagPts;
+    private int diagHistPts;
+    private long diagGapSum;
+    private long diagGapMax;
+    private int diagGapCount;
+    /** 触摸包自增序号：被控端据此判断有没有整包丢失（TCP 不乱序，缺口就是真丢） */
+    private int touchSeq;
     /** 本次会话取走的 socket：onDestroy 只清理属于自己这一轮的连接 */
     private Socket sessionSocket;
     /** 包在 TextureView 的 SurfaceTexture 外面的 Surface，生命周期跟着纹理走 */
@@ -177,12 +236,46 @@ public class ScreenCastViewerActivity extends Activity {
         stage = findViewById(R.id.cast_stage);
         textureView = findViewById(R.id.cast_surface);
         hintView = findViewById(R.id.cast_hint);
-        nameView = findViewById(R.id.cast_device_name);
+        floatToggle = findViewById(R.id.cast_float_toggle);
+        echoView = findViewById(R.id.cast_touch);
+
+        // 菜单视图独立 inflate，设备名在菜单里；菜单项由 addMenuItem 动态添加
+        View menuView = LayoutInflater.from(this).inflate(R.layout.cast_float_menu, null);
+        nameView = menuView.findViewById(R.id.cast_device_name);
+        menuItems = menuView.findViewById(R.id.cast_menu_items);
+        menuPopup = new PopupWindow(menuView, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, false);
+        menuPopup.setOutsideTouchable(false);
+        menuPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        menuPopup.setFocusable(false);
 
         String name = getIntent().getStringExtra(EXTRA_NAME);
         nameView.setText(name == null || name.isEmpty()
                 ? getString(R.string.screen_cast) : getString(R.string.screen_cast_receiving_from, name));
-        findViewById(R.id.cast_close).setOnClickListener(v -> closeSession());
+
+        floatPrefs = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+        // 三大金刚键：一次点击一个全局动作，走独立帧，不掺进触摸链里
+        menuView.findViewById(R.id.cast_nav_recents).setOnClickListener(v -> sendKey("recents"));
+        menuView.findViewById(R.id.cast_nav_home).setOnClickListener(v -> sendKey("home"));
+        menuView.findViewById(R.id.cast_nav_back).setOnClickListener(v -> sendKey("back"));
+        // 手指回声：本机立刻画出自己的手指位置，画面还没跟上也知道摸到了哪。
+        // 有人嫌它挡画面，所以做成开关并记住选择。
+        echoOn = floatPrefs.getBoolean(PREF_ECHO, true);
+        echoView.setEchoEnabled(echoOn);
+        echoMenuItem = addMenuItem(echoLabel(), v -> {
+            echoOn = !echoOn;
+            echoView.setEchoEnabled(echoOn);
+            echoMenuItem.setText(echoLabel());
+            floatPrefs.edit().putBoolean(PREF_ECHO, echoOn).apply();
+        });
+        addMenuItem(getString(R.string.screen_cast_close), v -> {
+            dismissMenu();
+            closeSession();
+        });
+
+        touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+        restoreFloatPosition();
+        setupFloatDrag();
 
         Object[] session = ScreenCastPending.take();
         if (session == null) {
@@ -340,44 +433,326 @@ public class ScreenCastViewerActivity extends Activity {
 
     /**
      * 触摸回传：和网页端完全一样的归一化坐标（0~1），发送端再乘真实屏幕尺寸注入。
-     * 单指手势足够覆盖点击/滑动，多指按下会被忽略，避免和拖动逻辑打架。
+     * 每根手指带自己的 pointerId，发送端按 id 各维护一条手势链，所以多指（最多三指）
+     * 能同时按下、同时移动；单指路径与以前完全一致。
      */
     private void setupTouch() {
-        View touch = findViewById(R.id.cast_touch);
-        touch.setOnTouchListener((v, event) -> {
+        echoView.setOnTouchListener((v, event) -> {
+            // 先画自己的手指：回声在本帧就出，不等网络。这一层关掉远程触控也照摸不误，
+            // 所以放在 receiver 判空之前
+            echoView.track(event);
             ScreenCastReceiver r = receiver;
             if (r == null || v.getWidth() <= 0 || v.getHeight() <= 0) {
                 return true;
             }
             int action = event.getActionMasked();
-            int pointer = 0;
-            String phase;
+            // 触摸画面说明要操作远端，先把悬浮菜单收起来，免得挡住手势
+            if (action == MotionEvent.ACTION_DOWN && menuPopup != null && menuPopup.isShowing()) {
+                dismissMenu();
+            }
+            int w = v.getWidth();
+            int h = v.getHeight();
+            long downTime = event.getDownTime();
             switch (action) {
                 case MotionEvent.ACTION_DOWN:
-                    phase = "begin";
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    // 这里刻意不调 requestUnbufferedDispatch：实测它禁止事件合并后，
+                    // 每批只剩 2 个采样点、间隔反而从 33ms 涨到 43ms。观看页 UI 线程
+                    // 每帧都要跑视频渲染，能派发几次是固定的，那就不如让系统把这一帧里的
+                    // 采样合并成一批带 history 一起送来——同样一次派发，能多带 2~3 个点。
+                    sendTouchPoint(r, "begin", event.getActionIndex(), event, w, h, downTime);
                     break;
                 case MotionEvent.ACTION_MOVE:
-                    phase = "move";
-                    pointer = 0;
+                    diagTouchMove(event);
+                    // 一帧里可能同时有多根手指在动，逐指上报，谁也别替谁
+                    for (int i = 0, n = event.getPointerCount(); i < n; i++) {
+                        sendTouchPoint(r, "move", i, event, w, h, downTime);
+                    }
                     break;
                 case MotionEvent.ACTION_UP:
-                    phase = "end";
+                case MotionEvent.ACTION_POINTER_UP:
+                    sendTouchPoint(r, "end", event.getActionIndex(), event, w, h, downTime);
                     break;
                 case MotionEvent.ACTION_CANCEL:
-                    phase = "cancel";
+                    // 系统把手势收走了：每根还按着的手指都要报一次抬起，
+                    // 否则被控端会一直停在按下状态
+                    for (int i = 0, n = event.getPointerCount(); i < n; i++) {
+                        sendTouchPoint(r, "end", i, event, w, h, downTime);
+                    }
                     break;
+                default:
+                    break;
+            }
+            return true;
+        });
+    }
+
+    /**
+     * 触摸采集质量统计：每秒一行。
+     * <p>判断"远控发涩"到底是哪一环，看这两个数就够了：</p>
+     * <ul>
+     *   <li>{@code pts/s}：应用层每秒真实拿到的采样点数（含系统合并进来的 history 点）。
+     *       手指 120Hz 采样时，这里应该接近 100 以上；只有 25~30 说明数据在派发这一层
+     *       就被合并/丢掉了，那问题在观看端 UI 线程，不在传输。</li>
+     *   <li>{@code ev/s}：派发次数。pts/s ÷ ev/s 就是一包带了几个点。</li>
+     * </ul>
+     * 两者都不低却还是发涩，才轮到怀疑注入端的节奏。
+     */
+    private void diagTouchMove(MotionEvent event) {
+        if (event.getPointerCount() <= 0) {
+            return;
+        }
+        int hist = event.getHistorySize();
+        for (int k = 0; k < hist; k++) {
+            long ht = event.getHistoricalEventTime(k);
+            if (diagLastPtTime > 0) {
+                long gap = ht - diagLastPtTime;
+                diagGapSum += gap;
+                diagGapCount++;
+                if (gap > diagGapMax) {
+                    diagGapMax = gap;
+                }
+            }
+            diagLastPtTime = ht;
+            diagHistPts++;
+        }
+        long ct = event.getEventTime();
+        if (diagLastPtTime > 0) {
+            long gap = ct - diagLastPtTime;
+            diagGapSum += gap;
+            diagGapCount++;
+            if (gap > diagGapMax) {
+                diagGapMax = gap;
+            }
+        }
+        diagLastPtTime = ct;
+        diagPts++;
+        diagEvents++;
+
+        long now = SystemClock.uptimeMillis();
+        if (diagAt == 0) {
+            diagAt = now;
+            return;
+        }
+        if (now - diagAt < 1000) {
+            return;
+        }
+        long span = now - diagAt;
+        int ptsPerSec = (int) (diagPts * 1000 / span);
+        int evPerSec = (int) (diagEvents * 1000 / span);
+        int histPct = diagPts > 0 ? diagHistPts * 100 / diagPts : 0;
+        long gapAvg = diagGapCount > 0 ? diagGapSum / diagGapCount : 0;
+        android.util.Log.d("CastTouch", "pts/s=" + ptsPerSec + " ev/s=" + evPerSec
+                + " hist=" + histPct + "% gapAvg=" + gapAvg + "ms gapMax=" + diagGapMax + "ms");
+        diagAt = now;
+        diagEvents = 0;
+        diagPts = 0;
+        diagHistPts = 0;
+        diagGapSum = 0;
+        diagGapMax = 0;
+        diagGapCount = 0;
+    }
+
+    /**
+     * 上报一根手指的一次采样。
+     *
+     * @param index 该手指在 MotionEvent 里的下标（不是 pointerId，跨事件不保证稳定）
+     */
+    private void sendTouchPoint(ScreenCastReceiver r, String phase, int index, MotionEvent event,
+                                int w, int h, long downTime) {
+        JSONObject json = touchJson;
+        json.clear();
+        json.put("phase", phase);
+        json.put("id", event.getPointerId(index));
+        json.put("x", clamp01(event.getX(index) / w));
+        json.put("y", clamp01(event.getY(index) / h));
+        // dt：相对按下的毫秒偏移。发送端按它算每段注入时长，比墙钟更稳（不受两机时钟影响）
+        json.put("dt", Math.max(0, event.getEventTime() - downTime));
+        json.put("t", SystemClock.elapsedRealtime());
+        json.put("seq", ++touchSeq);
+        if ("move".equals(phase) && event.getHistorySize() > 0) {
+            // 系统会把一帧内的多个采样点批到一起，只发最后一个点等于把中间轨迹全丢掉——
+            // 快速画圆时一整圈最后只剩几个折点。历史点按原顺序一并带上。
+            JSONArray pts = touchPts;
+            pts.clear();
+            for (int i = 0, n = event.getHistorySize(); i < n; i++) {
+                JSONArray p = new JSONArray();
+                p.add(clamp01(event.getHistoricalX(index, i) / w));
+                p.add(clamp01(event.getHistoricalY(index, i) / h));
+                p.add(Math.max(0, event.getHistoricalEventTime(i) - downTime));
+                pts.add(p);
+            }
+            json.put("pts", pts);
+        }
+        // sendTouch 会立刻序列化入队，所以上面复用的 json/pts 不会互相覆盖
+        r.sendTouch(json);
+    }
+
+    /* ---------- 悬浮圆钮：拖动定位 + 弹出菜单 ---------- */
+
+    /**
+     * 恢复圆钮上次停留的位置。位置按屏幕比例存，横竖屏切换后仍落在相对位置。
+     * 默认落在右上角（顶部留状态栏高度，避免被刘海/状态栏挡住）。
+     */
+    private void restoreFloatPosition() {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatToggle.getLayoutParams();
+        int w = floatToggle.getWidth() > 0 ? floatToggle.getWidth() : dp(44);
+        int h = floatToggle.getHeight() > 0 ? floatToggle.getHeight() : dp(44);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        float xr = floatPrefs.getFloat(PREF_X, -1f);
+        float yr = floatPrefs.getFloat(PREF_Y, -1f);
+        if (xr >= 0f && yr >= 0f) {
+            lp.leftMargin = clampInt(Math.round(xr * Math.max(1, screenW - w)), 0, Math.max(0, screenW - w));
+            lp.topMargin = clampInt(Math.round(yr * Math.max(1, screenH - h)), 0, Math.max(0, screenH - h));
+        } else {
+            lp.leftMargin = Math.max(0, screenW - w - dp(12));
+            lp.topMargin = dp(48);
+        }
+        lp.gravity = Gravity.TOP | Gravity.START;
+        floatToggle.setLayoutParams(lp);
+    }
+
+    /** 圆钮触摸：拖动改位置（松手保存），单击展开菜单 */
+    private void setupFloatDrag() {
+        floatToggle.setOnTouchListener((v, event) -> {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = event.getRawX();
+                    downY = event.getRawY();
+                    downMarginX = lp.leftMargin;
+                    downMarginY = lp.topMargin;
+                    dragging = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = event.getRawX() - downX;
+                    float dy = event.getRawY() - downY;
+                    if (!dragging && Math.abs(dx) < touchSlop && Math.abs(dy) < touchSlop) {
+                        return true;
+                    }
+                    dragging = true;
+                    dismissMenu();
+                    int screenW = getResources().getDisplayMetrics().widthPixels;
+                    int screenH = getResources().getDisplayMetrics().heightPixels;
+                    lp.leftMargin = clampInt(downMarginX + Math.round(dx), 0, Math.max(0, screenW - v.getWidth()));
+                    lp.topMargin = clampInt(downMarginY + Math.round(dy), 0, Math.max(0, screenH - v.getHeight()));
+                    v.setLayoutParams(lp);
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (dragging) {
+                        saveFloatPosition(lp);
+                        dragging = false;
+                    } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                        // 单击：展开 / 收起菜单
+                        if (menuPopup.isShowing()) {
+                            dismissMenu();
+                        } else {
+                            showMenu();
+                        }
+                    }
+                    return true;
                 default:
                     return true;
             }
-            JSONObject json = new JSONObject();
-            json.put("phase", phase);
-            json.put("id", 0);
-            json.put("x", clamp01(event.getX(pointer) / v.getWidth()));
-            json.put("y", clamp01(event.getY(pointer) / v.getHeight()));
-            json.put("t", SystemClock.elapsedRealtime());
-            r.sendTouch(json);
-            return true;
         });
+    }
+
+    private void saveFloatPosition(FrameLayout.LayoutParams lp) {
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        floatPrefs.edit()
+                .putFloat(PREF_X, lp.leftMargin / (float) Math.max(1, screenW - floatToggle.getWidth()))
+                .putFloat(PREF_Y, lp.topMargin / (float) Math.max(1, screenH - floatToggle.getHeight()))
+                .apply();
+    }
+
+    /**
+     * 展开菜单，锚定在圆钮旁边；靠边时自动翻到另一侧，避免弹出屏幕外。
+     * <p>不自动倒计时收起，点菜单项也不收（连按金刚键、反复开关回声都更省事）；
+     * 只有再点一次圆钮、拖动圆钮或直接摸画面时才收起。</p>
+     */
+    private void showMenu() {
+        if (menuPopup.isShowing()) {
+            return;
+        }
+        int[] loc = new int[2];
+        floatToggle.getLocationOnScreen(loc);
+        menuPopup.getContentView().measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int menuW = menuPopup.getContentView().getMeasuredWidth();
+        int menuH = menuPopup.getContentView().getMeasuredHeight();
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        // 圆钮在下半屏就把菜单放上面，否则放下面
+        int y = loc[1] + floatToggle.getHeight() + dp(4);
+        if (y + menuH > screenH) {
+            y = loc[1] - menuH - dp(4);
+        }
+        // 水平方向：默认与圆钮右对齐，越界就推回来
+        int x = loc[0] + floatToggle.getWidth() - menuW;
+        if (x < dp(8)) {
+            x = dp(8);
+        }
+        try {
+            menuPopup.showAtLocation(floatToggle, Gravity.TOP | Gravity.START, x, y);
+        } catch (Throwable ignored) {
+            return;
+        }
+    }
+
+    private void dismissMenu() {
+        if (menuPopup != null && menuPopup.isShowing()) {
+            try {
+                menuPopup.dismiss();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /**
+     * 往悬浮菜单里添加一个菜单项。以后要加功能，在这里所在类里调用本方法即可：
+     * {@code addMenuItem(getString(R.string.xxx), v -> { ... });}
+     */
+    private TextView addMenuItem(String label, View.OnClickListener click) {
+        TextView item = new TextView(this);
+        item.setText(label);
+        item.setTextColor(Color.WHITE);
+        item.setTextSize(14f);
+        int padV = dp(10);
+        item.setPadding(dp(14), padV, dp(14), padV);
+        item.setBackgroundResource(android.R.drawable.list_selector_background);
+        item.setOnClickListener(click);
+        menuItems.addView(item);
+        return item;
+    }
+
+    /** 回声菜单项的文案：把当前状态直接写在标题上，不用另找地方显示 */
+    private String echoLabel() {
+        return (echoOn ? "✓ " : "○ ") + getString(R.string.screen_cast_echo);
+    }
+
+    /**
+     * 发一个系统按键（home / back / recents）。
+     * <p>菜单不收：连按（比如连着退几层）时收起再展开太费劲，只有再点一次圆钮才收。</p>
+     */
+    private void sendKey(String key) {
+        ScreenCastReceiver r = receiver;
+        if (r == null) {
+            return;
+        }
+        r.sendKey(key);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private static int clampInt(int value, int min, int max) {
+        if (value < min) {
+            return min;
+        }
+        return value > max ? max : value;
     }
 
     private static float clamp01(float value) {
@@ -589,6 +964,7 @@ public class ScreenCastViewerActivity extends Activity {
     @Override
     protected void onDestroy() {
         active = false;
+        dismissMenu();
         if (receiver != null) {
             receiver.stop();
             receiver = null;

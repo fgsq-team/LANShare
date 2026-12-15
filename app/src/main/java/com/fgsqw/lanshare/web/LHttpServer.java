@@ -60,6 +60,8 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedOutputStream;
@@ -108,6 +110,84 @@ public class LHttpServer {
 
     /** 当前所有已连接的WebSocket服务器列表（线程安全） */
     public static List<WebSocketServer> webSocketServers = new Vector<>();
+
+    /** 每条 /wss 连接对应的独立发送队列 */
+    private static final Map<WebSocketServer, WsSender> wsSenders = new ConcurrentHashMap<>();
+
+    /** WebSocket 空闲连接的读超时，需明显大于网页端 20s 心跳周期 */
+    private static final int WS_READ_TIMEOUT = 90000;
+
+    /** 为新建的 /wss 连接启动发送队列 */
+    private static void startWsSender(WebSocketServer webSocketServer) {
+        wsSenders.computeIfAbsent(webSocketServer, WsSender::new);
+    }
+
+    /**
+     * 向指定连接发送文本帧
+     * <p>
+     * 网络写交给该连接自己的发送线程，调用方线程绝不碰 socket：
+     * 主线程写会抛 NetworkOnMainThreadException，多线程同时写会把一帧的字节拆散。
+     */
+    public static void sendText(WebSocketServer webSocketServer, String text) {
+        WsSender sender = webSocketServer == null ? null : wsSenders.get(webSocketServer);
+        if (sender != null) {
+            sender.send(text);
+        }
+    }
+
+    /** 关闭连接并回收发送队列，/wss 读循环会随之退出 */
+    private static void closeWs(WebSocketServer webSocketServer) {
+        WsSender sender = wsSenders.remove(webSocketServer);
+        if (sender != null) {
+            sender.shutdown();
+        }
+        webSocketServers.remove(webSocketServer);
+        IOUtil.closeIO(webSocketServer);
+    }
+
+    /**
+     * 单条 /wss 连接的发送队列
+     * <p>
+     * 一连接一线程，帧按入队顺序整帧写出；写失败即认为对端已断开。
+     */
+    private static final class WsSender {
+        /** 积压上限，超过说明对端已不再读取，丢弃新帧避免无限增长 */
+        private static final int QUEUE_LIMIT = 256;
+
+        private final WebSocketServer socket;
+        private final LinkedBlockingQueue<String> queue = new LinkedBlockingQueue<>();
+        private final Thread thread;
+
+        WsSender(WebSocketServer socket) {
+            this.socket = socket;
+            thread = new Thread(this::loop, "web-ws-send");
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        void send(String text) {
+            if (queue.size() < QUEUE_LIMIT) {
+                queue.offer(text);
+            }
+        }
+
+        void shutdown() {
+            thread.interrupt();
+        }
+
+        private void loop() {
+            try {
+                while (!socket.isClosed()) {
+                    socket.sendString(queue.take());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (IOException e) {
+                LLog.error("web socket 发送失败，关闭连接", e);
+                closeWs(socket);
+            }
+        }
+    }
 
     /** 网页端侧边栏菜单配置 */
     private static final JSONArray WEB_MENUS = new JSONArray();
@@ -180,29 +260,22 @@ public class LHttpServer {
      * @param isClip      是否为剪贴板内容
      */
     public static void sendMessage(String message, String toDevName, String filePath, int messageType, int devType, String fileSize, boolean isLeft, boolean isClip) {
-        Iterator<WebSocketServer> iterator = webSocketServers.iterator();
-        while (iterator.hasNext()) {
-            WebSocketServer webSocketServer = iterator.next();
-            // 判断webSocket是否已经关闭，已经关闭的顺便从列表移除
-            if (!webSocketServer.isClosed()) {
-                try {
-                    JSONObject jsonObject = new JSONObject();
-                    jsonObject.put("cmd", WSCmd.SEND_MSSAGE);
-                    jsonObject.put("isLeft", isLeft);
-                    jsonObject.put("message", message);
-                    jsonObject.put("devName", toDevName);
-                    jsonObject.put("devType", devType);
-                    jsonObject.put("messageType", messageType);
-                    jsonObject.put("isClip", isClip);
-                    jsonObject.put("filePath", filePath);
-                    jsonObject.put("fileSize", fileSize);
-                    webSocketServer.sendString(jsonObject.toJSONString());
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
+        JSONObject jsonObject = new JSONObject();
+        jsonObject.put("cmd", WSCmd.SEND_MSSAGE);
+        jsonObject.put("isLeft", isLeft);
+        jsonObject.put("message", message);
+        jsonObject.put("devName", toDevName);
+        jsonObject.put("devType", devType);
+        jsonObject.put("messageType", messageType);
+        jsonObject.put("isClip", isClip);
+        jsonObject.put("filePath", filePath);
+        jsonObject.put("fileSize", fileSize);
+        String json = jsonObject.toJSONString();
+        for (WebSocketServer webSocketServer : webSocketServers.toArray(new WebSocketServer[0])) {
+            if (webSocketServer.isClosed()) {
+                closeWs(webSocketServer);
             } else {
-                IOUtil.closeIO(webSocketServer);
-                iterator.remove();
+                sendText(webSocketServer, json);
             }
         }
     }
@@ -221,59 +294,46 @@ public class LHttpServer {
      * @param isClip          是否为剪贴板内容
      */
     public static void sendMessage(WebSocketServer webSocketServer, String message, String toDevName, String filePath, int messageType, int devType, String fileSize, boolean isLeft, boolean isClip) {
-        // 判断webSocket是否已经关闭，已经关闭的顺便从列表移除
-        if (!webSocketServer.isClosed()) {
-            try {
-                JSONObject jsonObject = new JSONObject();
-                jsonObject.put("cmd", WSCmd.SEND_MSSAGE);
-                jsonObject.put("isLeft", isLeft);
-                jsonObject.put("message", message);
-                jsonObject.put("devName", toDevName);
-                jsonObject.put("devType", devType);
-                jsonObject.put("messageType", messageType);
-                jsonObject.put("isClip", isClip);
-                jsonObject.put("filePath", filePath);
-                jsonObject.put("fileSize", fileSize);
-                webSocketServer.sendString(jsonObject.toJSONString());
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
+        if (webSocketServer.isClosed()) {
+            return;
         }
+        JSONObject jsonObject = new JSONObject();
+        jsonObject.put("cmd", WSCmd.SEND_MSSAGE);
+        jsonObject.put("isLeft", isLeft);
+        jsonObject.put("message", message);
+        jsonObject.put("devName", toDevName);
+        jsonObject.put("devType", devType);
+        jsonObject.put("messageType", messageType);
+        jsonObject.put("isClip", isClip);
+        jsonObject.put("filePath", filePath);
+        jsonObject.put("fileSize", fileSize);
+        sendText(webSocketServer, jsonObject.toJSONString());
     }
 
     /**
      * 向所有已连接的WebSocket客户端推送在线设备列表
      */
     public static void sendDeviceList() {
-        Iterator<WebSocketServer> iterator = webSocketServers.iterator();
-        while (iterator.hasNext()) {
-            WebSocketServer webSocketServer = iterator.next();
-            // 判断webSocket是否已经关闭，已经关闭的顺便从列表移除
-            if (!webSocketServer.isClosed()) {
-                try {
-                    JSONObject jsonObject = new JSONObject();
-                    jsonObject.put("cmd", WSCmd.SYNC_DEVICE_LIST);
-                    JSONArray array = new JSONArray();
-                    for (Device value : LANService.getInstance().getOnLineDevices().values()) {
-                        JSONObject json = new JSONObject();
-                        json.put("devName", value.getDevName());
-                        json.put("devIP", value.getDevIP());
-                        json.put("devPort", value.getDevPort());
-                        json.put("devMode", value.getDevMode());
-                        json.put("dataVersion", value.getDataVersion());
-                        json.put("address", value.getDevIP() + ":" + value.getDevPort());
-                        array.add(json);
-                    }
-                    jsonObject.put("data", array);
-                    String jsonString = jsonObject.toJSONString();
-                    webSocketServer.sendString(jsonString);
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    IOUtil.closeIO(webSocketServer);
-                    iterator.remove();
-                }
+        JSONObject jsonObject = new JSONObject();
+        jsonObject.put("cmd", WSCmd.SYNC_DEVICE_LIST);
+        JSONArray array = new JSONArray();
+        for (Device value : LANService.getInstance().getOnLineDevices().values()) {
+            JSONObject json = new JSONObject();
+            json.put("devName", value.getDevName());
+            json.put("devIP", value.getDevIP());
+            json.put("devPort", value.getDevPort());
+            json.put("devMode", value.getDevMode());
+            json.put("dataVersion", value.getDataVersion());
+            json.put("address", value.getDevIP() + ":" + value.getDevPort());
+            array.add(json);
+        }
+        jsonObject.put("data", array);
+        String jsonString = jsonObject.toJSONString();
+        for (WebSocketServer webSocketServer : webSocketServers.toArray(new WebSocketServer[0])) {
+            if (webSocketServer.isClosed()) {
+                closeWs(webSocketServer);
             } else {
-                iterator.remove();
+                sendText(webSocketServer, jsonString);
             }
         }
     }
@@ -284,22 +344,15 @@ public class LHttpServer {
      * @param theme 主题名称: "light" / "dark" / "emerald" / "follow_system"
      */
     public static void sendThemeChange(String theme) {
-        Iterator<WebSocketServer> iterator = webSocketServers.iterator();
-        while (iterator.hasNext()) {
-            WebSocketServer webSocketServer = iterator.next();
-            if (!webSocketServer.isClosed()) {
-                try {
-                    JSONObject jsonObject = new JSONObject();
-                    jsonObject.put("cmd", WSCmd.CHANGE_THEME);
-                    jsonObject.put("theme", theme);
-                    webSocketServer.sendString(jsonObject.toJSONString());
-                } catch (IOException e) {
-                    e.printStackTrace();
-                    IOUtil.closeIO(webSocketServer);
-                    iterator.remove();
-                }
+        JSONObject jsonObject = new JSONObject();
+        jsonObject.put("cmd", WSCmd.CHANGE_THEME);
+        jsonObject.put("theme", theme);
+        String json = jsonObject.toJSONString();
+        for (WebSocketServer webSocketServer : webSocketServers.toArray(new WebSocketServer[0])) {
+            if (webSocketServer.isClosed()) {
+                closeWs(webSocketServer);
             } else {
-                iterator.remove();
+                sendText(webSocketServer, json);
             }
         }
     }
@@ -310,19 +363,11 @@ public class LHttpServer {
      * @param drawEventJson 绘图事件JSON字符串，包含cmd/action/x/y/color/strokeWidth
      */
     public static void sendDrawEvent(String drawEventJson) {
-        Iterator<WebSocketServer> iterator = webSocketServers.iterator();
-        while (iterator.hasNext()) {
-            WebSocketServer webSocketServer = iterator.next();
-            if (!webSocketServer.isClosed()) {
-                try {
-                    webSocketServer.sendString(drawEventJson);
-                } catch (IOException e) {
-                    e.printStackTrace();
-                    IOUtil.closeIO(webSocketServer);
-                    iterator.remove();
-                }
+        for (WebSocketServer webSocketServer : webSocketServers.toArray(new WebSocketServer[0])) {
+            if (webSocketServer.isClosed()) {
+                closeWs(webSocketServer);
             } else {
-                iterator.remove();
+                sendText(webSocketServer, drawEventJson);
             }
         }
     }
@@ -849,7 +894,6 @@ public class LHttpServer {
         httpServer.addPath("/wss", (request, response) -> {
             String headerValue = request.getHeaderValue("Sec-WebSocket-Key");
             WebSocketServer webSocketServer = new WebSocketServer(headerValue, request.getSocket());
-            webSocketServers.add(webSocketServer);
             String token = request.getQueryParam("token");
             Token t = tokenDBUtil.queryByToken(token);
             Device webDevice = new Device();
@@ -864,9 +908,18 @@ public class LHttpServer {
             String address = webDevice.getDevIP() + ":" + webDevice.getDevPort();
 
             lanService.getDeviceManager().onLineWebDevices.put(address, webDevice);
+            // 握手后放开 HttpServer 默认的 30s 读超时：网页切到后台标签页时定时器会被节流到约 1 次/分钟，
+            // 30s 会把还活着的连接误判成断开
+            request.getSocket().setSoTimeout(WS_READ_TIMEOUT);
+            startWsSender(webSocketServer);
+            webSocketServers.add(webSocketServer);
             try {
                 while (!webSocketServer.isClosed()) {
                     String text = webSocketServer.readString();
+                    // 控制帧和坏帧读不出正文，跳过即可，不能当成业务 JSON 去解析
+                    if (StringUtils.isEmpty(text)) {
+                        continue;
+                    }
                     JSONObject jsonObject = JSON.parseObject(text);
                     int cmd = jsonObject.getIntValue("cmd");
                     if (cmd == WSCmd.SEND_MSSAGE) {
@@ -903,15 +956,9 @@ public class LHttpServer {
                             JSONObject drawJson = JSON.parseObject(drawText);
                             drawJson.put("from", "web");
                             String broadcastJson = drawJson.toJSONString();
-                            Iterator<WebSocketServer> it = webSocketServers.iterator();
-                            while (it.hasNext()) {
-                                WebSocketServer ws = it.next();
-                                if (!ws.isClosed() && ws != webSocketServer) {
-                                    try {
-                                        ws.sendString(broadcastJson);
-                                    } catch (IOException e) {
-                                        e.printStackTrace();
-                                    }
+                            for (WebSocketServer ws : webSocketServers.toArray(new WebSocketServer[0])) {
+                                if (ws != webSocketServer && !ws.isClosed()) {
+                                    sendText(ws, broadcastJson);
                                 }
                             }
                             // 转发给APP本地 DrawingActivity 渲染
@@ -924,22 +971,17 @@ public class LHttpServer {
                         });
                     } else if (cmd == WSCmd.PING) {
                         // 心跳保活：回复PONG
-                        try {
-                            JSONObject pong = new JSONObject();
-                            pong.put("cmd", WSCmd.PONG);
-                            webSocketServer.sendString(pong.toJSONString());
-                        } catch (IOException e) {
-                            e.printStackTrace();
-                        }
+                        JSONObject pong = new JSONObject();
+                        pong.put("cmd", WSCmd.PONG);
+                        sendText(webSocketServer, pong.toJSONString());
                     }
                 }
             } catch (IOException e) {
                 e.printStackTrace();
             } finally {
-                IOUtil.closeIO(webSocketServer);
+                closeWs(webSocketServer);
                 lanService.removeDevice(ip + ":" + port);
                 lanService.getDeviceManager().onLineWebDevices.remove(address);
-                webSocketServers.remove(webSocketServer);
             }
 
         });
@@ -950,6 +992,7 @@ public class LHttpServer {
         httpServer.addPath("/screen", (request, response) -> {
             String headerValue = request.getHeaderValue("Sec-WebSocket-Key");
             WebSocketServer webSocketServer = new WebSocketServer(headerValue, request.getSocket());
+            request.getSocket().setSoTimeout(WS_READ_TIMEOUT);
             StreamManager streamManager = StreamManager.getScreen();
             StreamManager.Client client = streamManager.addClient(webSocketServer);
             try {
@@ -978,7 +1021,8 @@ public class LHttpServer {
                     } else if (cmd == WSCmd.PING) {
                         JSONObject pong = new JSONObject();
                         pong.put("cmd", WSCmd.PONG);
-                        webSocketServer.sendString(pong.toJSONString());
+                        // 走该连接自己的发送线程，避免和推流线程同时写同一条 socket 把帧写乱
+                        client.sendText(pong.toJSONString());
                     }
                 }
             } catch (IOException e) {
@@ -995,6 +1039,7 @@ public class LHttpServer {
         httpServer.addPath("/camera", (request, response) -> {
             String headerValue = request.getHeaderValue("Sec-WebSocket-Key");
             WebSocketServer webSocketServer = new WebSocketServer(headerValue, request.getSocket());
+            request.getSocket().setSoTimeout(WS_READ_TIMEOUT);
             StreamManager streamManager = StreamManager.getCamera();
             StreamManager.Client client = streamManager.addClient(webSocketServer);
             try {
@@ -1014,7 +1059,8 @@ public class LHttpServer {
                     } else if (cmd == WSCmd.PING) {
                         JSONObject pong = new JSONObject();
                         pong.put("cmd", WSCmd.PONG);
-                        webSocketServer.sendString(pong.toJSONString());
+                        // 走该连接自己的发送线程，避免和推流线程同时写同一条 socket 把帧写乱
+                        client.sendText(pong.toJSONString());
                     }
                 }
             } catch (IOException e) {

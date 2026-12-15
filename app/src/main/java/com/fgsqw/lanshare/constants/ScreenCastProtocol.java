@@ -43,6 +43,12 @@ public final class ScreenCastProtocol {
      * 推给对端，接收端据此提示"已向对方发送无障碍开启申请"，并驱动发送端拉起申请流程。</p>
      */
     public static final int TYPE_CONTROL_STATUS = 8;
+    /**
+     * 系统按键（接收端 → 发送端）：UTF-8 JSON {@code {"key":"home"/"back"/"recents"}}。
+     * <p>三大金刚键不是"手指位移"，用触摸链表达不了（没有起笔点，也不该被当成一次点击），
+     * 所以单独一帧，发送端直接走无障碍的全局动作。</p>
+     */
+    public static final int TYPE_KEY = 9;
 
     private ScreenCastProtocol() {
     }

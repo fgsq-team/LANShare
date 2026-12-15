@@ -21,6 +21,10 @@ import com.fgsqw.lanshare.pojo.message.MessageContent;
 import com.fgsqw.lanshare.pojo.message.MessageFileContent;
 import com.fgsqw.lanshare.pojo.message.MessageMediaContent;
 import com.fgsqw.lanshare.receiver.NetWorkReceiver;
+import com.fgsqw.lanshare.service.discovery.DiscoveryManager;
+import com.fgsqw.lanshare.service.discovery.DiscoveryMode;
+import com.fgsqw.lanshare.service.discovery.NsdDiscoverer;
+import com.fgsqw.lanshare.service.discovery.UdpDiscoverer;
 import com.fgsqw.lanshare.service.manager.DeviceManager;
 import com.fgsqw.lanshare.service.manager.FileTransferManager;
 import com.fgsqw.lanshare.service.manager.TcpServerManager;
@@ -72,6 +76,9 @@ public class LANService extends BaseService {
 
     /** UDP 服务器管理器 */
     private UdpServerManager udpServerManager;
+
+    /** 设备发现管理器（统一编排 UDP / mDNS 等渠道） */
+    private DiscoveryManager discoveryManager;
 
     /** 文件传输管理器 */
     private FileTransferManager fileTransferManager;
@@ -148,17 +155,11 @@ public class LANService extends BaseService {
         // 监听网络
         networkReceiver();
 
-        // UDP广播监听
-        udpServerManager.startServer();
+        // 启动所有设备发现渠道（UDP 广播 + mDNS，由 DiscoveryManager 统一编排）
+        discoveryManager.startAll(this);
 
         // 文件接收监听
         tcpServerManager.startServer();
-
-        // 广播局域网所有设备我已上线
-        deviceManager.notifyAllDevicesOnline();
-
-        // UDP 广播扫描设备
-        deviceManager.scanDevices();
 
         // 初始化媒体监听
         initMediaListener();
@@ -184,6 +185,11 @@ public class LANService extends BaseService {
         tcpServerManager = new TcpServerManager(this, deviceManager, fileServer, fileServerV5);
         udpServerManager = new UdpServerManager(this, deviceManager);
         fileTransferManager = new FileTransferManager(this, deviceManager, fileSend, mediaIdPathDBUtil);
+
+        // 设备发现框架：注册各渠道（以后新增扫码/蓝牙/NFC 发现方式，只需在此注册一个实现）
+        discoveryManager = new DiscoveryManager(deviceManager);
+        discoveryManager.register(new UdpDiscoverer(this, deviceManager, udpServerManager));
+        discoveryManager.register(new NsdDiscoverer());
     }
 
     @Override
@@ -191,10 +197,12 @@ public class LANService extends BaseService {
         super.onDestroy();
         logger.debug("onDestroy 退出");
 
+        // 停止所有设备发现渠道（UDP / mDNS 等）
+        discoveryManager.stopAll();
+
         // 停止管理器
         deviceManager.setRunning(false);
         tcpServerManager.stop();
-        udpServerManager.stop();
 
         // 通知所有设备下线
         deviceManager.notifyAllDevicesOffline();
@@ -207,6 +215,15 @@ public class LANService extends BaseService {
         // 注销网络监听
         if (netWorkReceiver != null) {
             unregisterReceiver(netWorkReceiver);
+        }
+    }
+
+    /**
+     * 由设置页调用：重新读取设备搜索模式配置并即时生效（无需重启服务）。
+     */
+    public void applyDiscoveryMode() {
+        if (discoveryManager != null) {
+            discoveryManager.applyMode(DiscoveryMode.read(this));
         }
     }
 

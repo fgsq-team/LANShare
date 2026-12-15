@@ -79,6 +79,9 @@ function createStreamPlayer(cfg) {
     var audioUnsupported = false;
     var audioSyncTimer = null;
     var lastAudioSeek = 0;
+    // 服务端重发的音频 init，通道重建（时间轴归零、积压）时靠它立刻重新开局，不用干等下一条 init
+    var audioInitBytes = null;
+    var lastAudioTrimAt = 0;
     var audioActive = false;
     var audioRequested = false;
     // 用户确认关闭后，丢掉在途的音频分片，避免关掉后短暂又冒出声音；
@@ -405,7 +408,12 @@ function createStreamPlayer(cfg) {
         socket.binaryType = 'arraybuffer';
         pendingStart = true;
         setStatus(cfg.connectingText);
+        var heartbeat = null;
         socket.onopen = function () {
+            // 服务端对空闲连接有读超时，不发包会被当成掉线，20s 一次心跳保活
+            heartbeat = setInterval(function () {
+                sendJson({cmd: 5});
+            }, 20000);
             if (pendingStart) {
                 pendingStart = false;
                 send(cfg.startCmd);
@@ -419,6 +427,10 @@ function createStreamPlayer(cfg) {
             }
         };
         socket.onclose = function () {
+            if (heartbeat) {
+                clearInterval(heartbeat);
+                heartbeat = null;
+            }
             if (ws !== socket) {
                 return;
             }
@@ -856,12 +868,17 @@ function createStreamPlayer(cfg) {
         if (audioClosed) {
             return;
         }
+        // 服务端重发 init 代表音频时间轴已经归零（视频重配后重新对齐），旧的半截缓冲必须整条丢掉，
+        // 否则新旧两段音频叠在同一个 SourceBuffer 里，听感就是上一句反复和最新声音重播
+        if (audioPipe && audioPipe.initDone) {
+            dropAudio();
+        }
+        audioInitBytes = init;
         var pipe = ensureAudioPipe();
         if (!pipe) {
             return;
         }
         pipe.queue = [];
-        // 首次必须追加 init；重新打开声音时编码参数不变，旧 moov 仍然有效，跳过即可
         if (!pipe.initDone) {
             pipe.initPending = init;
         }
@@ -876,11 +893,27 @@ function createStreamPlayer(cfg) {
         if (!pipe) {
             return;
         }
-        if (pipe.queue.length > 200) {
-            pipe.queue = [];
-        }
         pipe.queue.push(fragment);
+        // 队列积压说明 append 已经追不上到达速度。丢掉中间一段会在缓冲里留下几秒空洞，播放器卡在洞口
+        // 反复重播旧音频；这里改成整条通道重来，只保留最新的片段，最多是一次跳读而不是持续卡住。
+        if (pipe.queue.length > 120) {
+            rebuildAudioPipe(pipe.queue.slice(pipe.queue.length - 20));
+            return;
+        }
         audioPump();
+    }
+
+    // 换一条全新的 MediaSource + <audio>，把时间轴上在途的片段接到新通道后面继续播
+    function rebuildAudioPipe(keep) {
+        dropAudio();
+        var pipe = ensureAudioPipe();
+        if (!pipe || !audioInitBytes) {
+            return null;
+        }
+        pipe.initPending = audioInitBytes;
+        pipe.queue = keep || [];
+        audioPump();
+        return pipe;
     }
 
     // 音频 SourceBuffer 从不清理会不断堆积，长时间运行后触发 QuotaExceededError，
@@ -890,17 +923,42 @@ function createStreamPlayer(cfg) {
         if (!pipe || !pipe.sb || pipe.sb.updating || !pipe.el.buffered.length) {
             return;
         }
+        // remove() 和 appendBuffer 抢同一个 update 周期，每个 updateend 都裁一次会把
+        // 追加音频的轮次挤掉，表现就是音频一卡一卡。按 4 秒节流，一次至少裁掉 2 秒。
+        var now = Date.now();
+        if (now - lastAudioTrimAt < 4000) {
+            return;
+        }
         var audio = pipe.el;
         var keep = 2; // 播放点前保留 2 秒，避免 seek 回退时无数据
         var head = audio.buffered.start(0);
         var cutTo = audio.currentTime - keep;
-        if (cutTo > head + 0.5) {
+        if (cutTo > head + 2) {
+            lastAudioTrimAt = now;
             try {
                 pipe.sb.remove(head, cutTo);
             } catch (e) {
                 console.error(e);
             }
         }
+    }
+
+    // 把若干 moof+mdat 首尾相接成一个字节流：MSE 允许一次 append 里带多组 moof/mdat
+    function concatBytes(list) {
+        if (list.length === 1) {
+            return list[0];
+        }
+        var total = 0;
+        for (var i = 0; i < list.length; i++) {
+            total += list[i].length;
+        }
+        var out = new Uint8Array(total);
+        var offset = 0;
+        for (var j = 0; j < list.length; j++) {
+            out.set(list[j], offset);
+            offset += list[j].length;
+        }
+        return out;
     }
 
     function audioPump() {
@@ -917,13 +975,16 @@ function createStreamPlayer(cfg) {
                 return;
             }
             if (pipe.queue.length > 0) {
-                var next = pipe.queue.shift();
+                // 一个 updateend 只贴一片，积压之后要几十个来回才追得回来。moof/mdat 是可以连续排列的，
+                // 所以把已到的片段拼成一次 append，一次追平
+                var batch = pipe.queue.splice(0, 12);
+                var bytes = concatBytes(batch);
                 try {
-                    pipe.sb.appendBuffer(next);
+                    pipe.sb.appendBuffer(bytes);
                 } catch (e) {
-                    // 缓冲已满时丢弃最旧数据后重试一次，避免音频彻底断流
+                    // 缓冲已满时把片段按原顺序放回，清理旧数据后重试，避免音频彻底断流
                     if (e && e.name === 'QuotaExceededError') {
-                        pipe.queue.unshift(next);
+                        Array.prototype.unshift.apply(pipe.queue, batch);
                         hardTrimAudio(pipe);
                         return;
                     }
@@ -1000,7 +1061,8 @@ function createStreamPlayer(cfg) {
         }
         var bufferStart = audio.buffered.start(0);
         var bufferEnd = audio.buffered.end(audio.buffered.length - 1);
-        var target = Math.max(bufferStart, Math.min(video.currentTime, bufferEnd));
+        // 留 0.2 秒余量：贴着缓冲末尾 seek 会立刻耗尽，紧接着又变成一次停顿
+        var target = Math.max(bufferStart, Math.min(video.currentTime, bufferEnd - 0.2));
         var now = Date.now();
         // seek 比变速刺耳得多：只有偏差明显、且距上次 seek 足够久才跳，
         // 其余情况一律用 playbackRate 平滑追赶，避免每 500ms 反复跳转造成卡顿感。
@@ -1016,10 +1078,12 @@ function createStreamPlayer(cfg) {
             }
         } else {
             var drift = video.currentTime - audio.currentTime;
-            // 以 1.0 为基准微调，不跟随视频的 playbackRate：
-            // 低延迟档视频可能加速到 1.5，音频若跟着放大到 1.6 会明显变调、听感发卡。
-            var corr = drift > 0.05 ? 0.04 : drift < -0.05 ? -0.04 : 0;
-            var rate = Math.min(1.1, Math.max(0.9, 1 + corr));
+            // 以 1.0 为基准按比例微调，不跟随视频的 playbackRate（低延迟档视频能到 1.5，
+            // 音频跟着放大会明显变调）。死区 120ms + 限幅：视频的 currentTime 本身在抖，
+            // 之前固定 ±4% 每半秒来回切一次，听感就是持续的轻微发飘。
+            var corr = Math.abs(drift) < 0.12 ? 0
+                    : Math.max(-0.06, Math.min(0.06, drift * 0.1));
+            var rate = 1 + corr;
             if (audio.playbackRate !== rate) {
                 audio.playbackRate = rate;
             }
@@ -1033,6 +1097,7 @@ function createStreamPlayer(cfg) {
         var pipe = audioPipe;
         audioPipe = null;
         lastAudioSeek = 0;
+        lastAudioTrimAt = 0;
         if (audioSyncTimer) {
             clearInterval(audioSyncTimer);
             audioSyncTimer = null;
@@ -1095,6 +1160,7 @@ function createStreamPlayer(cfg) {
         audioActive = false;
         audioRequested = false;
         audioClosed = true;
+        audioInitBytes = null;
         dropAudio();
         var video = el(cfg.videoId);
         if (video) {

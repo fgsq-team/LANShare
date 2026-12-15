@@ -12,7 +12,6 @@
     <link href="css/style.min.css" rel="stylesheet">
     <link href="css/lanshare.css" rel="stylesheet">
     <link href="css/theme.css" rel="stylesheet">
-    <link rel="preload" href="/images/no_network.png" as="image">
 </head>
 
 <body>
@@ -46,6 +45,10 @@
                         <input type="text" class="web-name" placeholder="设备名称">
                     </div>
                     <ul class="topbar-right">
+                        <li class="conn-status" id="connStatus" title="与手机的连接状态">
+                            <span class="conn-dot"></span>
+                            <span class="conn-text">已断开</span>
+                        </li>
                         <li class="dropdown dropdown-skin">
                             <button class="btn btn-success download-files"
                                     style="display: none;"
@@ -268,12 +271,6 @@
 <!-- 聊天拖拽上传 -->
 <div class="modal" id="chatUploadModal" style="display:none;">
     <div class="upload_tips">松手上传文件</div>
-</div>
-
-<!-- 断连提示 -->
-<div class="modal" id="notConnectedModal" style="display:none;">
-    <div class="not_connected">连接断开，请启动LANShare后刷新页面</div>
-    <div class="not_connected_img"></div>
 </div>
 
 <!-- 设备选择弹窗 -->

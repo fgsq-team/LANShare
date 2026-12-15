@@ -45,6 +45,10 @@ public final class ScreenAudioCapture {
     private MediaCodec encoder;
     private Thread thread;
     private volatile boolean running;
+    // 采集线程自己的统计：编码器满而丢帧是唯一会让音频时间线比墙钟短的原因，量出来才知道卡顿在哪一侧
+    private int statFrames;
+    private int statDrops;
+    private long statStartUs;
 
     public ScreenAudioCapture(MediaProjection projection, Callback callback) {
         this.projection = projection;
@@ -163,7 +167,21 @@ public final class ScreenAudioCapture {
                 lastPtsUs = ptsUs;
                 // 编码器短暂满时不退出线程，丢这一帧继续采集即可；
                 // 之前直接 break 会让音频永久停止，只有重启 app 才恢复。
-                feed(pcm, read, ptsUs);
+                if (!feed(pcm, read, ptsUs)) {
+                    statDrops++;
+                }
+                statFrames++;
+                if (statStartUs == 0) {
+                    statStartUs = ptsUs;
+                }
+                if (statFrames % 512 == 0) {
+                    // 媒体时长 / 墙钟 明显小于 1 才说明丢帧到了能听出来的程度
+                    android.util.Log.d("ScreenAudioCapture", "stat frames=" + statFrames
+                            + " drop=" + statDrops + " media="
+                            + String.format(java.util.Locale.US, "%.2fs", statFrames * 1024.0 / SAMPLE_RATE)
+                            + " wall=" + String.format(java.util.Locale.US, "%.2fs",
+                            (ptsUs - statStartUs) / 1e6));
+                }
                 drain(0);
             }
         } catch (Exception e) {

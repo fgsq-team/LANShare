@@ -494,38 +494,46 @@ html, body {
     align-items: center
 }
 
-#notConnectedModal {
-    display: flex;
-    justify-content: center;
-    align-items: center
-}
-
 .upload_tips {
     font-size: 60px;
     color: #FFF;
     pointer-events: none
 }
 
-#notConnectedModal {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center
+/* 顶部连接状态：断连不再用全屏遮罩，只在这里显示一个常驻图标 */
+.conn-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--t-border);
+    background-color: var(--t-card-variant);
+    color: var(--t-text-sec);
+    font-size: 13px;
+    white-space: nowrap;
+    list-style: none;
 }
 
-.not_connected {
-    margin-bottom: 20px;
-    color: white;
-    font-size: 1.5rem;
-    text-align: center;
-    pointer-events: none
+.conn-status .conn-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: var(--t-error);
+    flex: 0 0 auto;
 }
 
-.not_connected_img {
-    width: 48px;
-    height: 48px;
-    background: url('/images/no_network.png') no-repeat center center;
-    background-size: contain
+.conn-status.connected .conn-dot {
+    background-color: #22A06B;
+    box-shadow: 0 0 0 3px rgba(34, 160, 107, 0.18);
+}
+
+@media screen and (max-width: 639px) {
+    .conn-status {
+        padding: 4px 9px;
+        font-size: 12px;
+        gap: 5px;
+    }
 }
 
 .chat_left {

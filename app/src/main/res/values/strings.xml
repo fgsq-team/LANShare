@@ -39,6 +39,12 @@
     <string name="screen_cast_invite_channel">投屏邀请</string>
     <string name="screen_cast_invite_text">%1$s 正在投屏到此设备，点按查看画面</string>
     <string name="screen_cast_close">关闭</string>
+    <string name="screen_cast_echo">手指回声</string>
+    <string name="screen_cast_nav_recents">最近任务</string>
+    <string name="screen_cast_nav_home">桌面</string>
+    <string name="screen_cast_nav_back">返回</string>
+    <string name="screen_cast_more">···</string>
+    <string name="screen_cast_menu">投屏菜单</string>
     <string name="screen_cast_no_target">没有可投屏的在线设备</string>
     <string name="screen_cast_finished">投屏已结束</string>
     <string name="screen_cast_select_title">选择要控制的设备</string>
@@ -81,6 +87,19 @@
     <string name="screen_cast_control_request_channel">投屏与控制请求</string>
     <string name="screen_cast_control_request_notification_title">收到投屏与控制请求</string>
     <string name="screen_cast_control_request_notification_text">设备“%1$s”请求查看并控制本机屏幕，点按同意或拒绝</string>
+    <string name="screen_cast_trust_this_device">以后自动允许这台设备</string>
+    <string name="screen_cast_notification_idle">投屏已结束，录屏授权临时保留中，对方重连无需再确认；点按可彻底停止</string>
+    <string name="setting_cast_keep_alive">投屏授权保留时长</string>
+    <string name="setting_cast_keep_alive_hint">一次投屏结束后，系统录屏授权再保留多久。期间同一台设备重新连接不用再点确认；超时或点通知栏停止后需要重新授权。</string>
+    <string name="cast_keep_alive_off">不保留（每次都重新申请）</string>
+    <string name="cast_keep_alive_minutes">%1$d 分钟</string>
+    <string name="setting_cast_trust">已允许的投屏设备</string>
+    <string name="setting_cast_trust_hint">同意投屏时勾选「以后自动允许这台设备」的对端会记录在这里，30 天后自动失效。点按可撤销。</string>
+    <string name="cast_trust_none">暂无</string>
+    <string name="cast_trust_count">已允许 %1$d 台设备</string>
+    <string name="cast_trust_expire">%1$d 天后过期</string>
+    <string name="cast_trust_clear_all">清空全部授权</string>
+    <string name="cast_trust_empty">没有已允许的设备</string>
 
     <string name="screen_control_allow">允许</string>
     <string name="screen_control_guide">请在无障碍设置中开启 LANShare 服务</string>
@@ -331,6 +350,11 @@
     <string name="dark_theme">暗黑</string>
     <string name="follow_system">跟随系统</string>
     <string name="emerald_theme">翠绿</string>
+    <string name="setting_discovery_mode">设备搜索模式</string>
+    <string name="discovery_mode_udp">仅 UDP 广播</string>
+    <string name="discovery_mode_mdns">仅 mDNS</string>
+    <string name="discovery_mode_hybrid">混合（UDP + mDNS）</string>
+    <string name="discovery_mode_hint">UDP 兼容性最好且承载局域网消息；仅 mDNS 上下线更及时但会停用 UDP 消息；混合两者兼顾（推荐）</string>
     <string name="is_backing_up">正在备份</string>
     <string name="set_global_top_margin">设置全局顶部外边距</string>
     <string name="default_select_device_when_sending_files">单个设备发送文件时默认选中此设备</string>

@@ -252,7 +252,8 @@ public final class StreamManager {
         broadcastStatus(STATUS_STARTING, null);
         if (camera) {
             CameraCaptureActivity.start(context, front);
-        } else {
+        } else if (!ScreenCaptureService.resume(context, false)) {
+            // 上次会话还在保活窗口里就直接复用授权，页面点「开始」不必再确认一次
             ScreenCaptureActivity.start(context);
         }
     }
@@ -306,6 +307,13 @@ public final class StreamManager {
 
     public long getBasePtsUs() {
         return basePtsUs;
+    }
+
+    /**
+     * 音频轨当前是否已对外播报（重配屏后 onCaptureStarted 会清掉，服务侧据此决定要不要重新对齐）。
+     */
+    public boolean isAudioActive() {
+        return audioActive;
     }
 
     /**
@@ -485,7 +493,7 @@ public final class StreamManager {
             queue.offer(data);
         }
 
-        void sendText(String text) {
+        public void sendText(String text) {
             if (closed) {
                 return;
             }

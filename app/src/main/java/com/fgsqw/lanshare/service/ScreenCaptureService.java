@@ -34,6 +34,7 @@ import com.fgsqw.lanshare.stream.H264StreamDrainer;
 import com.fgsqw.lanshare.stream.ScreenAudioCapture;
 import com.fgsqw.lanshare.stream.StreamManager;
 import com.fgsqw.lanshare.toast.T;
+import com.fgsqw.lanshare.utils.CastAuth;
 
 import java.io.IOException;
 
@@ -48,6 +49,8 @@ public class ScreenCaptureService extends Service {
 
     private static final String ACTION_START = "com.fgsqw.lanshare.action.SCREEN_START";
     private static final String ACTION_STOP = "com.fgsqw.lanshare.action.SCREEN_STOP";
+    /** 会话结束：按保活设置决定是留着授权待命，还是直接停掉采集 */
+    private static final String ACTION_RELEASE = "com.fgsqw.lanshare.action.SCREEN_RELEASE";
     private static final String ACTION_AUDIO = "com.fgsqw.lanshare.action.SCREEN_AUDIO";
     private static final String EXTRA_RESULT_CODE = "resultCode";
     private static final String EXTRA_RESULT_DATA = "resultData";
@@ -86,6 +89,11 @@ public class ScreenCaptureService extends Service {
     private volatile boolean audioWanted;
 
     private volatile boolean running;
+    /** 保活待命：会话已断，但 MediaProjection / VirtualDisplay 还留着等同一台设备重连 */
+    private volatile boolean idle;
+    /** 免授权复用要能从静态上下文判断+投递意图，服务是唯一的授权持有者 */
+    private static volatile ScreenCaptureService instance;
+    private final Runnable idleStopTask = this::stopSelf;
     private int width;
     private int height;
     private int fps = FPS;
@@ -140,6 +148,57 @@ public class ScreenCaptureService extends Service {
     }
 
     /**
+     * 会话结束（对端断开、用户关闭投屏页）时调用。
+     * <p>保活时长设成 0 就等价于 {@link #stop}；否则只拆编码链路、留着 MediaProjection
+     * 和 VirtualDisplay 待命，同一台设备很快重连时不必再点一次系统录屏弹窗。
+     * 到期或用户点通知上的「停止」都会真正结束会话。</p>
+     */
+    public static void releaseSession(Context context) {
+        ScreenCaptureService mine = instance;
+        // 只有在确实握着一条授权、且用户开了保活时才有"待命"可言
+        if (mine == null || mine.projection == null || CastAuth.keepAliveMinutes(context) <= 0) {
+            stop(context);
+            return;
+        }
+        send(context, ACTION_RELEASE);
+    }
+
+    /** 是否有一次「授权还在、采集已停」的会话可以白捡 */
+    public static boolean isHeld() {
+        ScreenCaptureService mine = instance;
+        return mine != null && mine.idle && mine.projection != null;
+    }
+
+    /**
+     * 复用保活中的会话继续推流，跳过系统录屏授权页。
+     *
+     * @return false 表示没有可复用的会话（已过期或被用户停掉），调用方需要照常申请授权
+     */
+    public static boolean resume(Context context, boolean highQuality) {
+        if (!isHeld()) {
+            return false;
+        }
+        Intent intent = new Intent(context, ScreenCaptureService.class).setAction(ACTION_START);
+        // 保活复用没有新的 resultCode/resultData，服务侧见 idle 分支自行处理
+        intent.putExtra(EXTRA_HIGH_QUALITY, highQuality);
+        intent.putExtra(EXTRA_AUDIO_ON, highQuality);
+        send(context, intent);
+        return true;
+    }
+
+    private static void send(Context context, String action) {
+        send(context, new Intent(context, ScreenCaptureService.class).setAction(action));
+    }
+
+    private static void send(Context context, Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
+        }
+    }
+
+    /**
      * 网页端开关声音：只是转发，能力不足时服务端会回 audio=false 的状态。
      */
     public static void setAudio(Context context, boolean on) {
@@ -162,19 +221,36 @@ public class ScreenCaptureService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForegroundNotification();
-        if (intent == null || ACTION_STOP.equals(intent.getAction())) {
+        if (intent == null || intent.getAction() == null) {
+            // 系统重建服务时不带意图，没有授权数据可用，按停止处理
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        String action = intent.getAction();
+        if (ACTION_STOP.equals(action)) {
+            idle = false;
             audioWanted = false;
             stopAudio();
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (ACTION_AUDIO.equals(intent.getAction())) {
+        if (ACTION_RELEASE.equals(action)) {
+            enterIdle();
+            return START_NOT_STICKY;
+        }
+        if (ACTION_AUDIO.equals(action)) {
             audioWanted = intent.getBooleanExtra(EXTRA_AUDIO_ON, false);
             if (audioWanted) {
                 applyAudio();
             } else {
                 stopAudio();
             }
+            return START_NOT_STICKY;
+        }
+        if (idle) {
+            // 保活复用：授权和虚拟屏都还在，只重建编码链路，不再要求用户确认
+            resumeIdle(intent.getBooleanExtra(EXTRA_HIGH_QUALITY, false),
+                    intent.getBooleanExtra(EXTRA_AUDIO_ON, false));
             return START_NOT_STICKY;
         }
         if (running) {
@@ -225,7 +301,7 @@ public class ScreenCaptureService extends Service {
             return;
         }
         final AudioMp4Muxer muxer = new AudioMp4Muxer(AUDIO_SAMPLE_RATE, AUDIO_CHANNELS);
-        muxer.setBasePtsUs(basePtsUs);
+        muxer.anchor(basePtsUs);
         ScreenAudioCapture capture = new ScreenAudioCapture(projection,
                 new ScreenAudioCapture.Callback() {
                     @Override
@@ -249,6 +325,16 @@ public class ScreenCaptureService extends Service {
                     public void onFrame(byte[] aac, long ptsUs) {
                         if (!audioWanted || audioCapture == null || !muxer.isReady()) {
                             return;
+                        }
+                        if (!streamManager.isAudioActive()) {
+                            // 视频轨重配（旋转、改分辨率）后时间轴从零重来，音频必须跟着重新对齐并再播一次
+                            // init，否则网页端拿旧零点一直超速追，听感就是发紧、和画面对不上
+                            long base = streamManager.getBasePtsUs();
+                            if (base <= 0) {
+                                return;
+                            }
+                            muxer.anchor(base);
+                            streamManager.onAudioStarted(muxer.getMimeType(), muxer.getInitSegment());
                         }
                         streamManager.onRawAudioFrame(aac, ptsUs);
                         byte[] fragment = muxer.createFragment(aac, ptsUs);
@@ -292,10 +378,25 @@ public class ScreenCaptureService extends Service {
                 manager.deleteNotificationChannel(LEGACY_CHANNEL_ID);
             }
         }
+        Notification notification = buildNotification();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        } else {
+            startForeground(NOTIFICATION_ID, notification);
+        }
+    }
+
+    /**
+     * 常驻通知内容。两种状态都能一键停止：正在推流时提示「正在被观看」，
+     * 待命中如实写「保留授权等待重连」，用户不想留着就点掉，不存在无感的后台保活。
+     */
+    private Notification buildNotification() {
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(getString(R.string.screen_cast))
-                .setContentText(getString(R.string.screen_cast_notification))
+                .setContentText(getString(idle ? R.string.screen_cast_notification_idle
+                        : R.string.screen_cast_notification))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
@@ -307,12 +408,16 @@ public class ScreenCaptureService extends Service {
             builder.setContentIntent(PendingIntent.getActivity(this, 0, open,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         }
-        Notification notification = builder.build();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+        return builder.build();
+    }
+
+    private void refreshNotification() {
+        try {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.notify(NOTIFICATION_ID, buildNotification());
+            }
+        } catch (Exception ignored) {
         }
     }
 
@@ -427,6 +532,7 @@ public class ScreenCaptureService extends Service {
         if (projection == null) {
             throw new IOException("MediaProjection unavailable");
         }
+        instance = this;
 
         codecThread = new HandlerThread("screen-codec");
         codecThread.start();
@@ -697,9 +803,76 @@ public class ScreenCaptureService extends Service {
         }
     }
 
+    /**
+     * 会话结束后进入待命：拆掉编码器 / GL 中继 / 输出泵，并断开虚拟屏的输出面，
+     * 但<b>保留</b> MediaProjection 与 VirtualDisplay。Android 14 起「一次授权等于一次
+     * {@code createVirtualDisplay}」，只要这两样不释放，同一台设备很快重连时只需
+     * {@link #restartCapture()} 重建编码链路，用户不必再点一次系统录屏弹窗。
+     *
+     * <p>待命窗口由设置里的保活分钟数决定，超时或被用户点通知上的「停止」就彻底结束；
+     * 待命期间不再产生任何帧，也不占编码器和网络。</p>
+     */
+    private synchronized void enterIdle() {
+        if (idle) {
+            return;
+        }
+        if (virtualDisplay == null || projection == null) {
+            // 没有可保留的授权，这次结束就是彻底结束
+            stopSelf();
+            return;
+        }
+        int minutes = CastAuth.keepAliveMinutes(this);
+        Handler handler = codecHandler;
+        if (minutes <= 0 || handler == null) {
+            stopSelf();
+            return;
+        }
+        idle = true;
+        running = false;
+        audioWanted = false;
+        handler.removeCallbacks(displayCheck);
+        stopAudio();
+        try {
+            virtualDisplay.setSurface(null);
+        } catch (Throwable ignored) {
+        }
+        teardownCapture();
+        // 对网页端和主界面如实报「已停」：待命期间确实没有流在推
+        streamManager.onCaptureStopped();
+        handler.removeCallbacks(idleStopTask);
+        handler.postDelayed(idleStopTask, minutes * 60_000L);
+        android.util.Log.d("ScreenCaptureService", "capture idle, keep consent " + minutes + "min");
+        refreshNotification();
+    }
+
+    /** 待命中被重新拉起：复用同一条虚拟屏重建编码链路，不需要新的系统授权 */
+    private synchronized void resumeIdle(boolean wantHighQuality, boolean wantAudio) {
+        Handler handler = codecHandler;
+        if (handler != null) {
+            handler.removeCallbacks(idleStopTask);
+            handler.removeCallbacks(displayCheck);
+        }
+        idle = false;
+        highQuality = wantHighQuality;
+        audioWanted = wantAudio;
+        running = true;
+        // buildCapture 会按<b>当前</b>屏幕尺寸重算，待命期间转过的屏也会在这里跟上
+        restartCapture();
+        if (handler != null && audioWanted) {
+            handler.post(this::applyAudio);
+        }
+        android.util.Log.d("ScreenCaptureService", "capture resumed from idle highQuality="
+                + highQuality);
+        refreshNotification();
+    }
+
     @Override
     public void onDestroy() {
         running = false;
+        idle = false;
+        if (instance == this) {
+            instance = null;
+        }
         audioWanted = false;
         stopAudio();
         if (displayListener != null) {
@@ -711,6 +884,7 @@ public class ScreenCaptureService extends Service {
         }
         if (codecHandler != null) {
             codecHandler.removeCallbacks(displayCheck);
+            codecHandler.removeCallbacks(idleStopTask);
         }
         teardownCapture();
         if (virtualDisplay != null) {

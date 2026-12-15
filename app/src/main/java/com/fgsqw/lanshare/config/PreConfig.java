@@ -69,6 +69,8 @@ public class PreConfig {
     public static String FILE_SORT_METHOD = "file_sort_method";
     // 文件搜索类型
     public static String SEARCH_FILE_TYPES = "search_file_types";
+    // 设备发现模式：0=UDP 1=mDNS 2=混合（见 DiscoveryMode）
+    public static String DISCOVERY_MODE = "discovery_mode";
     public static String DEFAULT_SELECT_ONLY_ONE_DEVICE = "setting_default_select_only_one_device_switch";
 //    public static String MEDIA_SYNC_FOLDER_TO_USER_UUID = "media_sync_folder_to_user_uuid";
 

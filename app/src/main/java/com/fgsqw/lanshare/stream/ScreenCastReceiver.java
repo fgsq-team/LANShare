@@ -89,12 +89,28 @@ public final class ScreenCastReceiver {
     private long audioJumps;
 
     /**
-     * 反向写（触控、结束帧）也从界面线程解耦：UI 线程只入队，绝不做 socket 写，
+     * 反向写（触控、关键帧请求、结束帧）也从界面线程解耦：UI 线程只入队，绝不做 socket 写，
      * 否则轻则掉帧重则直接 NetworkOnMainThreadException。
+     * <p>队列用自身做锁：界面线程入队，写线程一次取空、攒一批一次性发出。</p>
      */
-    private final java.util.concurrent.LinkedBlockingQueue<byte[]> outQueue =
-            new java.util.concurrent.LinkedBlockingQueue<>();
-    private static final int OUT_QUEUE_LIMIT = 64;
+    private final java.util.ArrayDeque<OutFrame> outQueue = new java.util.ArrayDeque<>();
+    /** 队列里还压着多少帧触摸采样，触摸的积压判定只看它，不被别的帧干扰 */
+    private int outTouchDepth;
+    /**
+     * 触摸积压上限（帧）。
+     * <p>8 帧约等于 130ms 的原始采样。正常网络下永远碰不到：写线程一有东西就发，
+     * 队列基本是空的。真攒到这里，说明 socket 已经堵住或者对端处理不过来，
+     * 继续堆只会让被控端在"你已经松手之后"才收到那串过期点，
+     * 摸起来就是拖影和事后滑动 —— 这时候扔最旧的 move 才是对的。</p>
+     */
+    private static final int OUT_TOUCH_LIMIT = 8;
+    /** 整条反向队列的硬上限，防止对端断线后无限涨内存 */
+    private static final int OUT_QUEUE_HARD_LIMIT = 512;
+    /** 一次 write 最多攒几帧、攒多少字节：攒批只为少几次 syscall，绝不为了攒而等 */
+    private static final int WRITE_BATCH_FRAMES = 32;
+    private static final int WRITE_BATCH_BYTES = 256 * 1024;
+    /** 写线程空转时的唤醒间隔，正常靠入队 notify，这里只是兜底 */
+    private static final int WRITE_WAKE_MS = 30;
     private Thread writerThread;
 
     /** 首帧关键帧前的帧要丢掉，否则解码器会直接报错 */
@@ -221,16 +237,40 @@ public final class ScreenCastReceiver {
 
     /** 反向帧只在 UI 线程入队，真正的写在这里做 */
     private void writeLoop() {
+        java.util.ArrayList<OutFrame> batch = new java.util.ArrayList<>();
         try {
-            // 停止后还要把队列里剩下的结束帧发完再退出
-            while (running || !outQueue.isEmpty()) {
-                byte[] data = outQueue.poll(50, java.util.concurrent.TimeUnit.MILLISECONDS);
-                if (data == null) {
-                    continue;
+            while (true) {
+                synchronized (outQueue) {
+                    while (outQueue.isEmpty()) {
+                        if (!running) {
+                            return;   // 会话结束且没有待发的帧
+                        }
+                        outQueue.wait(WRITE_WAKE_MS);
+                    }
+                    int bytes = 0;
+                    while (!outQueue.isEmpty() && batch.size() < WRITE_BATCH_FRAMES
+                            && bytes < WRITE_BATCH_BYTES) {
+                        OutFrame f = outQueue.pollFirst();
+                        if (f.staleDropable) {
+                            outTouchDepth--;
+                        }
+                        batch.add(f);
+                        bytes += f.data.length;
+                    }
                 }
+                // 攒到的这批一次发出去：一帧一次 syscall 时，触摸是几十毫秒一个的
+                // 小包，光 syscall 就把写线程 own 住了，结束帧还得排在尾巴后面等
                 synchronized (out) {
-                    out.write(data);
+                    for (int i = 0, n = batch.size(); i < n; i++) {
+                        out.write(batch.get(i).data);
+                    }
                     out.flush();
+                }
+                batch.clear();
+                synchronized (outQueue) {
+                    if (!running && outQueue.isEmpty()) {
+                        return;   // 停止前投进来的帧（含结束帧）已经全部发出去了
+                    }
                 }
             }
         } catch (InterruptedException e) {
@@ -241,13 +281,53 @@ public final class ScreenCastReceiver {
     }
 
     private void enqueueOut(int type, byte[] payload) {
-        if (outQueue.size() >= OUT_QUEUE_LIMIT) {
-            // 触控宁可丢也不要堆积，堆积只会让操作越来越滞后
-            outQueue.poll();
-        }
+        enqueueOut(type, payload, false);
+    }
+
+    /**
+     * 投递一帧反向数据。
+     *
+     * @param touchMove 这帧是否只是"手指移动"的采样点。是的话，写线程追不上时允许丢掉
+     *                  队列里最旧的同类帧；begin/end 永不参与丢弃 —— 少一个抬手点
+     *                  等于被控端有一根手指永远按着，那比丢一个中间点严重得多。
+     */
+    private void enqueueOut(int type, byte[] payload, boolean touchMove) {
         ByteBuffer frame = ByteBuffer.allocate(8 + payload.length);
         frame.putInt(type).putInt(payload.length).put(payload);
-        outQueue.offer(frame.array());
+        OutFrame f = new OutFrame(frame.array(), touchMove);
+        synchronized (outQueue) {
+            while (outQueue.size() >= OUT_QUEUE_HARD_LIMIT) {
+                // 硬上限（只有对端断掉才会走到）：先扔最旧的 move，没有了就丢队头
+                if (!dropOldestMoveLocked()) {
+                    OutFrame gone = outQueue.pollFirst();
+                    if (gone != null && gone.staleDropable) {
+                        outTouchDepth--;
+                    }
+                }
+            }
+            if (touchMove) {
+                while (outTouchDepth >= OUT_TOUCH_LIMIT) {
+                    if (!dropOldestMoveLocked()) {
+                        return;   // 队列里只剩 begin/end，宁可不发这帧也不能挖洞
+                    }
+                }
+                outTouchDepth++;
+            }
+            outQueue.offerLast(f);
+            outQueue.notifyAll();
+        }
+    }
+
+    /** 丢掉队列里最旧的一帧可丢弃 move，没有则返回 false（调用方需持有 outQueue 锁） */
+    private boolean dropOldestMoveLocked() {
+        for (java.util.Iterator<OutFrame> it = outQueue.iterator(); it.hasNext(); ) {
+            if (it.next().staleDropable) {
+                it.remove();
+                outTouchDepth--;
+                return true;
+            }
+        }
+        return false;
     }
 
     private void readLoop() {
@@ -1108,8 +1188,28 @@ public final class ScreenCastReceiver {
             return;
         }
         try {
+            // 只有 move 采样点允许在积压时被丢掉：begin/end 丢了会留下按不住
+            // 或抬不起来的手指，宁可这帧不发
+            boolean move = "move".equals(json.getString("phase"));
             enqueueOut(ScreenCastProtocol.TYPE_TOUCH,
-                    json.toJSONString().getBytes(StandardCharsets.UTF_8));
+                    json.toJSONString().getBytes(StandardCharsets.UTF_8), move);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * 系统按键（桌面 / 返回 / 最近任务）：和网页端用同一套 key 字符串。
+     * <p>一次点击就是一次动作，不参与"积压时丢 move"的策略，照常入队即可。</p>
+     */
+    public void sendKey(String key) {
+        if (!running || key == null) {
+            return;
+        }
+        try {
+            JSONObject json = new JSONObject();
+            json.put("key", key);
+            enqueueOut(ScreenCastProtocol.TYPE_KEY,
+                    json.toJSONString().getBytes(StandardCharsets.UTF_8), false);
         } catch (Exception ignored) {
         }
     }
@@ -1123,7 +1223,12 @@ public final class ScreenCastReceiver {
             return;
         }
         running = false;
-        outQueue.offer(stopFrame());
+        synchronized (outQueue) {
+            // 结束帧不参与丢弃，直接排到队尾；写线程醒来看见 running=false 会把
+            // 队列里剩的东西发完再退
+            outQueue.offerLast(new OutFrame(stopFrame(), false));
+            outQueue.notifyAll();
+        }
         Thread closer = new Thread(this::closeSocket, "screen-cast-stop");
         closer.setDaemon(true);
         closer.start();
@@ -1138,7 +1243,7 @@ public final class ScreenCastReceiver {
     private void closeSocket() {
         // 给写线程一点时间把结束帧发出去，再关连接
         long deadline = System.currentTimeMillis() + 300;
-        while (!outQueue.isEmpty() && System.currentTimeMillis() < deadline) {
+        while (hasOutPending() && System.currentTimeMillis() < deadline) {
             try {
                 Thread.sleep(10);
             } catch (InterruptedException e) {
@@ -1146,9 +1251,23 @@ public final class ScreenCastReceiver {
                 break;
             }
         }
+        // 队列空了不等于已经发出去：写线程可能正把最后一批攥在手里（攒批之后
+        // 取空和真正 write 之间有个窗口）。再等一小会儿，让结束帧确实落到对端，
+        // 免得被控端只能靠 socket 断开才发现会话结束。
+        try {
+            Thread.sleep(60);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         try {
             socket.close();
         } catch (IOException ignored) {
+        }
+    }
+
+    private boolean hasOutPending() {
+        synchronized (outQueue) {
+            return !outQueue.isEmpty();
         }
     }
 
@@ -1168,6 +1287,18 @@ public final class ScreenCastReceiver {
             sb.append(String.format("%02x", b & 0xff));
         }
         return sb.toString();
+    }
+
+    /** 反向待写的一帧，已经带上 8 字节帧头 */
+    private static final class OutFrame {
+        final byte[] data;
+        /** true = 只是手指移动采样点，积压时可以被丢掉；begin/end/控制帧永远是 false */
+        final boolean staleDropable;
+
+        OutFrame(byte[] data, boolean staleDropable) {
+            this.data = data;
+            this.staleDropable = staleDropable;
+        }
     }
 
     /** 音频帧连同发送端时间戳一起入队，音频线程据此判断相对画面落后了多少 */
@@ -1195,7 +1326,10 @@ public final class ScreenCastReceiver {
     private void release() {
         releaseVideo();
         releaseAudio();
-        outQueue.clear();
+        synchronized (outQueue) {
+            outQueue.clear();
+            outTouchDepth = 0;
+        }
         if (writerThread != null) {
             writerThread.interrupt();
             writerThread = null;
