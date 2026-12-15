@@ -126,22 +126,51 @@ public final class TouchController {
      */
     private static final int END_SEG_MAX_MS = 32;
     /**
-     * 完全没数据时（真的按住不动）每段撑多久。
+     * 完全没数据时（真的按住不动）**第一段**撑多久，也是连续静止时逐级加长的起点。
      * <p>手指静止时观看端不产生 MOVE，队列会一直是空的；手势链一停下来系统就把指针
      * 抬了（实测 3~4 秒，长按表现为自己断触）。所以只要手指还按着，就一段接一段地补
-     * 原地手势。这里取 24ms 而不是 60ms：一段保活就是一块"手指不动"的时间，块越长，
-     * 滑动手感里被插进的静止越多，抬手速度越容易被拉低。短段循环补，时间轴上更连续。</p>
+     * 原地手势。取 24ms 起步、静止越久越长（见 {@link #IDLE_SEG_MAX_MS}）：一段保活就是
+     * 一块"手指不动、新采样只能排队等"的时间，静止时这块时间不要钱，一旦重新开始动
+     * 才要钱，所以从最短档起步，靠连续静止才往上爬。</p>
      */
     private static final int KEEPALIVE_SEG_MS = 24;
     /**
-     * 原地按住时每段补的微位移（像素）。
-     * <p>0.5px 在系统眼里等于"一动不动"：注入的 MOVE 全被合并掉，MIUI 的手势管理器
-     * 会把这条静止的注入手势判成异常并 cancel（实测 dispatch 后 9ms 就被取消，
-     * 之后每次重试都失败，长按直接断）。真实手指按住时本来就有 1~3px 抖动，
-     * 用 2px 往复既不会被识别成拖动（touch slop 是 8dp≈22px），也能让每段都有
-     * 真实的 MOVE 事件进系统。</p>
+     * 按住不动时段长的上限：静止段按 24 → 48 → 96 → 100ms 逐级翻倍，到顶就不再涨。
+     * <p>为什么段长能降抖动：系统把 Path 变成事件是按<b>距离</b>匀速切点的，每段只要
+     * 位移超过 0.5px 就能被认成"有移动"，于是伪速度 = 每段位移 ÷ 段长。位移有 0.5px
+     * 的地板（低于它实测 ~9ms 就被 {@code onCancelled}，链断、重按、长按永远凑不满
+     * 500ms），段长却没有天花板——拉长段长是唯一能同时保住链又把伪速度压下去的旋钮。
+     * 100ms 配 1px 就是 10px/s，比原来 2px/24ms 的 83px/s 低一个数量级。</p>
+     * <p>代价只在"从静止起手开始拖"的那一瞬间：这段时间里新采样只能排队，等段播完才发，
+     * 最多迟 100ms，且只有静止超过 ~200ms 之后才会吃满。</p>
      */
-    private static final float JITTER_PX = 2f;
+    private static final int IDLE_SEG_MAX_MS = 100;
+    /**
+     * 静止段每步的位移。必须明显大于 0.5px（系统在 {@code segPts} 去重用的就是这条线），
+     * 取 1px 是这个地板的两倍余量，同时是触摸能感知的最小量级。
+     */
+    private static final float WANDER_STEP_PX = 1f;
+    /**
+     * 静止段微漂的折返边界（相对基准点 ±3px）。
+     * <p>做成"每段同方向挪 1px，撞到边界才折返"的慢三角波，而不是每段来回翻的方波：
+     * 方波每段反转一次方向，等于往 {@code VelocityTracker} 里灌 21Hz 的 ±83px/s 高频噪声，
+     * 甩动/翻页的速度拟合首当其冲。三角波在 100ms 档下每 ~600ms 才反转一次。
+     * 3px 仍在 touchSlop（8dp，这屏约 22px）之内，不会把长按带成拖动；且来回净零，
+     * 手指不会漂离目标点。</p>
+     */
+    private static final float WANDER_BOUND_PX = 3f;
+    /**
+     * 滚轮甩动沿滚动方向两端各留的边距（归一化）。
+     * <p>竖向 pager 的翻页判定看的是行程和速度，光标停在屏幕顶部时如果按光标位置起手势，
+     * 行程被状态栏截掉一半，滚轮就"没反应"，所以宁可整段平移也要保住行程。</p>
+     */
+    private static final float SCROLL_EDGE_V = 0.12f;
+    /** 垂直于滚动方向留的边距，避开状态栏图标和侧边手势区 */
+    private static final float SCROLL_EDGE_H = 0.06f;
+    /** 滚轮甩动的目标速度，单位是"屏/秒"（对照实测：手指甩 44% 屏用了 180ms ≈ 2.4） */
+    private static final float SCROLL_SPEED = 2.4f;
+    private static final int SCROLL_MIN_MS = 100;
+    private static final int SCROLL_MAX_MS = 320;
     /**
      * 为什么"段越短越跟手"：系统的 {@code MotionEventGenerator} 把 Path 变成事件时按时间
      * 均匀采样（Android 11+ 每 16ms 一个），再用 {@code PathMeasure.getPosTan(总长 ×
@@ -181,6 +210,8 @@ public final class TouchController {
     private int statTrim;
     /** 手指槽位不够用被整根忽略的次数：正常三指内应当一直是 0 */
     private int statNoSlot;
+    /** 被系统取消的段数：按住不动时若这条数往上走，说明静止段根本续不上链 */
+    private int statCancel;
     private long statDurSum;
     /**
      * 注入落后量（毫秒）：{@code (本机时刻 - begin 到达时刻) - 最新点的手势内 dt}。
@@ -211,20 +242,18 @@ public final class TouchController {
      */
     private static final class Finger {
         boolean down;
-        /** 链尾实际坐标：原地按住时带 ±2px 微位移，下一段必须从这里起笔 */
+        /** 链尾实际坐标：下一段必须从这里起笔 */
         float x, y;
         float downX, downY;
         /** 已经离开按下点超过 touch slop，之后才把采样当拖动 */
         boolean moved;
         /** 上一个已消费的采样点时间（对端手势的绝对 dt），下一段的接缝时长从它算起 */
         long prevDt;
-        /** 本段的目标位置；没有真实采样时用当前链尾补一段微位移 */
+        /** 本段的目标位置；没有真实采样时原地续一段 */
         boolean hasTarget;
         float targetX, targetY;
         /** 本段播完就把这根手指抬起来 */
         boolean ending;
-        /** 微位移方向，每段取反，指针只在两点之间往复不会漂移 */
-        float jitterSign = 1f;
         /**
          * 本段要经过的采样点（本批内该手指的全部 history 点，按时间顺序）。
          * <p>每个点是 {x, y, dt}，dt 用对端手势的绝对毫秒，分段和算时长都靠它。
@@ -252,6 +281,17 @@ public final class TouchController {
         GestureDescription.StrokeDescription stroke;
         GestureDescription.StrokeDescription nextStroke;
         float nextX, nextY;
+        /**
+         * 本段链尾相对"真实基准点"的微漂偏移（只在按住不动时用，沿 x）。
+         * <p>链尾会被 {@link #commitFingers} 写回 {@code x}，所以基准只能算出来：
+         * {@code 基准 = x - wander}。发下一段时先把自己上一次的偏移还回去再加新的，
+         * 基准点才不会被自己的微漂拖走。</p>
+         */
+        float wander;
+        /** 微漂方向，撞到 {@link #WANDER_BOUND_PX} 才翻 */
+        int wanderDir = 1;
+        /** 当前静止档：每次原地续段翻倍，到 {@link #IDLE_SEG_MAX_MS} 封顶；来真实采样就归位 */
+        int idleDur = KEEPALIVE_SEG_MS;
 
         void reset() {
             down = false;
@@ -260,12 +300,14 @@ public final class TouchController {
             ending = false;
             stroke = null;
             nextStroke = null;
-            jitterSign = 1f;
             prevDt = 0L;
             segPts.clear();
             roundStartDt = 0L;
             beginAtLocal = 0L;
             lastPtDt = 0L;
+            wander = 0f;
+            wanderDir = 1;
+            idleDur = KEEPALIVE_SEG_MS;
         }
     }
 
@@ -702,6 +744,79 @@ public final class TouchController {
     }
 
     /**
+     * 网页鼠标滚轮：转成单指甩动注入。
+     * <p>
+     * 原先用双指平行滑动，理由是单指会选中内容。实测这个前提在竖向 pager 上站不住：
+     * 抖音信息流对双指同向滑动完全不响应（系统侧 ScrollScenario 一条 scrollStart 都没有），
+     * 而单指快速甩动是 fling 不是拖拽，列表/网页/地图都按滚动处理，不会触发选中。
+     * </p>
+     * <p>
+     * 轨迹两端留出安全边距，光标贴边时整段平移而不是被截短，否则越靠屏幕边缘滚轮越没劲。
+     * </p>
+     *
+     * @param data 含归一化的 x/y 与 dx/dy（dy 已由网页按视口高度折算过）
+     */
+    public void handleScroll(JSONObject data) {
+        if (!controlEnabled || data == null) {
+            return;
+        }
+        float nx = clamp((float) data.getDoubleValue("x"));
+        float ny = clamp((float) data.getDoubleValue("y"));
+        // dx/dy 是有符号的位移，不能套 clamp()：向下滚是负的，夹到 0 就等于整条手势被丢掉
+        float dx = (float) data.getDoubleValue("dx");
+        float dy = (float) data.getDoubleValue("dy");
+        if (dx == 0f && dy == 0f) {
+            return;
+        }
+        boolean vertical = Math.abs(dy) >= Math.abs(dx);
+        float edge = vertical ? SCROLL_EDGE_V : SCROLL_EDGE_H;
+        float cross = vertical ? SCROLL_EDGE_H : SCROLL_EDGE_V;
+        float travel = vertical ? dy : dx;
+        float maxTravel = 1f - 2f * edge;
+        if (Math.abs(travel) > maxTravel) {
+            travel = Math.copySign(maxTravel, travel);
+        }
+        // 轨迹中点尽量跟着光标，但保证整段落在安全区里；起终点必须带符号，否则方向会被抹平
+        float half = Math.abs(travel) * 0.5f;
+        float mid = clampRange(vertical ? ny + dy * 0.5f : nx + dx * 0.5f, edge + half, 1f - edge - half);
+        float alongFrom = mid - travel * 0.5f;
+        float alongTo = mid + travel * 0.5f;
+        float crossPos = clampRange(vertical ? nx : ny, cross, 1f - cross);
+        float fromX = vertical ? crossPos : alongFrom;
+        float toX = vertical ? crossPos : alongTo;
+        float fromY = vertical ? alongFrom : crossPos;
+        float toY = vertical ? alongTo : crossPos;
+
+        int duration = (int) clampRange(Math.abs(travel) * 1000f / SCROLL_SPEED,
+                SCROLL_MIN_MS, SCROLL_MAX_MS);
+        JSONArray path = new JSONArray();
+        path.add(point(fromX, fromY, 0));
+        path.add(point((fromX + toX) / 2f, (fromY + toY) / 2f, duration / 2));
+        path.add(point(toX, toY, duration));
+        JSONObject stroke = new JSONObject();
+        stroke.put("path", path);
+        stroke.put("end", duration);
+        JSONArray pointers = new JSONArray();
+        pointers.add(stroke);
+        JSONObject gesture = new JSONObject();
+        gesture.put("pointers", pointers);
+        handleLegacyTouch(gesture);
+    }
+
+    /** 区间裁剪，毫秒数一类的浮点量也用这个 */
+    private static float clampRange(float value, float lo, float hi) {
+        return Math.max(lo, Math.min(hi, value));
+    }
+
+    private JSONArray point(float x, float y, long t) {
+        JSONArray array = new JSONArray();
+        array.add(x);
+        array.add(y);
+        array.add(t);
+        return array;
+    }
+
+    /**
      * 实时触摸：这里只做一件事——把点塞进队列。
      * 坐标换算、拖动判定、手势组装全在消费线程里做，别在收包线程上花时间。
      */
@@ -776,6 +891,7 @@ public final class TouchController {
                 + " idle=" + statIdle
                 + " trim=" + statTrim
                 + " noSlot=" + statNoSlot
+                + " cancel=" + statCancel
                 + " lag=" + (statLagCount > 0 ? statLagSum / statLagCount : 0)
                 + " lagMax=" + statLagMax
                 + " avgDur=" + (statSeg > 0 ? statDurSum / statSeg : 0);
@@ -787,6 +903,7 @@ public final class TouchController {
         statIdle = 0;
         statTrim = 0;
         statNoSlot = 0;
+        statCancel = 0;
         statLagSum = 0L;
         statLagCount = 0;
         statLagMax = 0L;
@@ -934,9 +1051,9 @@ public final class TouchController {
 
             if (batch.isEmpty()) {
                 // 手指按着但这一轮没有新采样（按住不动时对端不产生 MOVE）。
-                // 立刻补一段原地手势把链接住。
+                // 立刻补一段原地微漂手势把链接住，段长由每根手指自己按静止时长逐级加长。
                 if (active > 0) {
-                    dispatchSegment(service, fingers, KEEPALIVE_SEG_MS);
+                    dispatchSegment(service, fingers);
                 }
                 continue;
             }
@@ -1002,7 +1119,7 @@ public final class TouchController {
             }
 
             active = activeCount(fingers);
-            dispatchSegment(service, fingers, KEEPALIVE_SEG_MS);
+            dispatchSegment(service, fingers);
             active = activeCount(fingers);
         }
     }
@@ -1072,14 +1189,13 @@ public final class TouchController {
     /**
      * 提交一段手势：当前所有按着的手指各一条 stroke，放进同一个 GestureDescription。
      * <p>每条 stroke 都从自己那条链的链尾起笔（起点必须等于上一段终点，否则系统会判成新路径），
-     * 没有新采样的手指补一个 ±2px 的微位移继续把链接住。</p>
+     * 没有新采样的手指原地微漂续一段，把链接下去。</p>
      * <p>每根手指的播放时长各自算（{@link #trimAndMeasure}），互不牵连：一根手指停住不动时
      * 不会把另一根正在滑的手指一起拖慢。</p>
      *
-     * @param fallbackDur 没有任何真实采样时的段长（保活/微抖用）
      * @return 这一段是否播完；false 表示链被系统取消，下一次会从当前位置重新按下
      */
-    private boolean dispatchSegment(ScreenControlService service, Finger[] fingers, int fallbackDur) {
+    private boolean dispatchSegment(ScreenControlService service, Finger[] fingers) {
         // 有手指是这一帧才开始按下的（还没有父 stroke），它要在已有手指的链上
         // 插一条新 pointer。实测 40ms 的短段在这种"新旧混批"时会被系统整体取消
         // （5/5 稳定复现），所以这一帧所有 stroke 的下限都抬到保活段的长度。
@@ -1108,7 +1224,6 @@ public final class TouchController {
                 // 只留最后一个点等于把中间轨迹扔掉，"起点→终点"一条直线，画圆会变多边形。
                 float px = f.x;
                 float py = f.y;
-                boolean any = false;
                 for (int k = 0, n = f.segPts.size(); k < n; k++) {
                     float[] q = f.segPts.get(k);
                     if (Math.hypot(q[0] - px, q[1] - py) < 0.5f) {
@@ -1117,27 +1232,37 @@ public final class TouchController {
                     path.lineTo(q[0], q[1]);
                     px = q[0];
                     py = q[1];
-                    any = true;
-                }
-                if (any) {
-                    tx = px;
-                    ty = py;
                     slid = true;
                 }
+                if (slid) {
+                    tx = px;
+                    ty = py;
+                }
+                f.wander = 0f;
+                f.idleDur = KEEPALIVE_SEG_MS;
             }
-            if (!slid && Math.hypot(tx - f.x, ty - f.y) < 0.5f) {
-                // 原地按住：补一点微位移。0.5px 在系统眼里等于没动，会被判成异常手势
-                // 直接 cancel，所以给到真实手指抖动的量级（2px），方向每段取反不漂移。
-                // 这不是"补偿"，是让系统能看见一根真实按着的手指。
-                f.jitterSign = -f.jitterSign;
-                tx = f.x + f.jitterSign * JITTER_PX;
+            // 本批一个点都没落进 Path（完全没采样，或采样全被 0.5px 去重吃掉）= 这一帧手指
+            // 就是没动。零长度段系统不认，实测 ~9ms 就 onCancelled，链一断就变成抬手重按，
+            // 长按计时器每 ~10ms 被清零，永远触发不了。所以必须补一点位移，但把它做成
+            // 慢三角波（见 WANDER_BOUND_PX）并把段长逐级拉长，而不是原来的高频方波。
+            int holdDur = f.idleDur;
+            if (!slid) {
+                float base = f.x - f.wander;   // 把上一段的微漂还回去，才是手指真正的目标点
+                float step = f.wanderDir * WANDER_STEP_PX;
+                if (Math.abs(f.wander + step) > WANDER_BOUND_PX) {
+                    f.wanderDir = -f.wanderDir;
+                    step = f.wanderDir * WANDER_STEP_PX;
+                }
+                f.wander += step;
+                tx = base + f.wander;
                 ty = f.y;
+                f.idleDur = Math.min(IDLE_SEG_MAX_MS, holdDur * 2);
             }
             path.lineTo(tx, ty);
 
             // 播多久 = 这批点真实覆盖多久（再受时间预算裁剪）。不压缩、不拉长、
             // 不做任何速度补偿：时间轴和手指 1:1，才不会自己给自己制造延迟。
-            int dur = f.segPts.isEmpty() ? fallbackDur : trimAndMeasure(f);
+            int dur = f.segPts.isEmpty() ? holdDur : trimAndMeasure(f);
             // 这一段的起播时刻（近似 dispatch 发出的时刻）：注入侧速度曲线按它排时间轴
             long wall = android.os.SystemClock.elapsedRealtime();
             if (!f.segPts.isEmpty()) {
@@ -1155,7 +1280,7 @@ public final class TouchController {
                 dur = minDur;   // 混批（有手指还没父 stroke）时短段会被系统整体取消
             }
             if (!f.hasTarget) {
-                statIdle++;   // 这一段没有任何真实采样，纯靠原地微抖把链接住
+                statIdle++;   // 这一段没有任何真实采样，只是原地把链接下去
             }
             if (dur > maxDur) {
                 maxDur = dur;
@@ -1268,9 +1393,10 @@ public final class TouchController {
             return false;
         }
         if (cancelled[0]) {
+            statCancel++;
             // 被系统取消说明这条链已经作废（continueStroke 也续不上），
             // 必须让上层丢链重按，否则后续每一段都会往死链上续。
-            // 原地按住时靠微位移把链接住，正常情况下不会走到这里。
+            // 按住不动时原地续段，正常情况下不会走到这里。
             return false;
         }
         return true;

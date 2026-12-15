@@ -29,10 +29,12 @@
         android:layout_height="1dp"
         android:background="#1FFFFFFF" />
 
-    <!-- 三大金刚键：一排等宽按钮，顺序按 最近任务 / 桌面 / 返回。
+    <!-- 三大金刚键：一排等宽按钮，顺序按 最近任务 / 桌面 / 返回。只在被控端是安卓时显示
+         （对面无对应物时整排连同上面那道分隔线一起收起，见 applyInputUi）。
          宽度写成定值而不是 0dp+weight：popup 是 wrap_content，showMenu() 还要先按
          UNSPECIFIED 量一次尺寸，weight 在这两种测量下会算成 0 宽或摊到整个屏宽。 -->
     <LinearLayout
+        android:id="@+id/cast_nav_row"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
@@ -85,6 +87,7 @@
     </LinearLayout>
 
     <View
+        android:id="@+id/cast_nav_divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="#1FFFFFFF" />

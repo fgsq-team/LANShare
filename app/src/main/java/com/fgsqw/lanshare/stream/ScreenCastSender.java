@@ -415,6 +415,9 @@ public final class ScreenCastSender {
         }
         JSONObject json = new JSONObject();
         json.put("enabled", enabled);
+        // 本机输入模型：安卓没有光标，观看端据此知道该走"手指=触摸"，不要给鼠标指针那一档。
+        // 与网页状态帧（StreamManager.sendStatus 的 input 字段）同名同值。
+        json.put("input", "touch");
         byte[] payload = json.toJSONString().getBytes(StandardCharsets.UTF_8);
         enqueue(new Frame(ScreenCastProtocol.TYPE_CONTROL_STATUS, payload, false));
     }
@@ -468,6 +471,18 @@ public final class ScreenCastSender {
                 } else if (type == ScreenCastProtocol.TYPE_KEY_FRAME_REQUEST) {
                     // 对端漏帧：立刻给它一个 IDR，别让它干等自然关键帧
                     StreamManager.getScreen().requestSyncFrame();
+                } else if (type == ScreenCastProtocol.TYPE_AUDIO_MUTE && length > 0) {
+                    // 对端点了静音：停掉系统内录与 AAC 编码，省 128kbps 上行和一颗常驻编码器。
+                    // 重新打开走 applyAudio 那条幂等路径，它会再发一次 TYPE_AUDIO_CONFIG，
+                    // 对端拿新的 AudioSpecificConfig 重建解码器。
+                    try {
+                        boolean on = JSONObject.parseObject(
+                                        new String(controlPayload, 0, length, StandardCharsets.UTF_8))
+                                .getBooleanValue("enabled");
+                        ScreenCaptureService.setAudio(App.getInstance(), on);
+                        android.util.Log.d("ScreenCastSender", "audio by peer on=" + on);
+                    } catch (Exception ignored) {
+                    }
                 } else if (type == ScreenCastProtocol.TYPE_STOP) {
                     break;
                 }

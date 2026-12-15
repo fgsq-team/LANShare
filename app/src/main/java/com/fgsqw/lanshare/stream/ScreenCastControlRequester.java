@@ -96,8 +96,10 @@ public final class ScreenCastControlRequester {
             }
 
             // 对方已同意：这条连接改成接收它的画面。观看页从 ScreenCastPending 取走连接。
+            // devMode 一并带上：观看页要在收到第一帧状态之前就知道对面是电脑还是手机，
+            // 否则悬浮菜单会先闪一版安卓导航键再换成鼠标指针。
             ScreenCastPending.put(socket, in, out, target.getDevName());
-            ScreenCastViewerActivity.open(service, target.getDevName(), true);
+            ScreenCastViewerActivity.open(service, target.getDevName(), true, target.getDevMode());
         } catch (Exception e) {
             close(socket);
             String msg = e.getMessage();

@@ -33,6 +33,7 @@ import com.fgsqw.lanshare.db.ApkIconDBUtil;
 import com.fgsqw.lanshare.db.FileShareDBUtil;
 import com.fgsqw.lanshare.db.TokenDBUtil;
 import com.fgsqw.lanshare.fragment.data.AnyData;
+import com.fgsqw.lanshare.input.RemoteKeyboard;
 import com.fgsqw.lanshare.pojo.Device;
 import com.fgsqw.lanshare.pojo.Token;
 import com.fgsqw.lanshare.pojo.file.*;
@@ -592,6 +593,9 @@ public class LHttpServer {
             }
             object.put("theme", theme);
             object.put("menus", WEB_MENUS);
+            // 输入模型随菜单一起注册：网页据此决定滚轮、右键、导航键怎么解释。
+            // 手机是 touch（指针→触屏手势），PC 是 cursor（→系统光标），动不了的是 none。
+            object.put("input", "touch");
             response.writeString(object.toJSONString());
         });
 
@@ -1018,7 +1022,19 @@ public class LHttpServer {
                         TouchController.get().handleTouch(jsonObject);
                     } else if (cmd == WSCmd.SCREEN_KEY) {
                         TouchController.get().handleKey(jsonObject.getString("key"));
+                    } else if (cmd == WSCmd.SCREEN_SCROLL) {
+                        TouchController.get().handleScroll(jsonObject);
+                    } else if (cmd == WSCmd.SCREEN_TEXT) {
+                        if (TouchController.get().isControlEnabled()) {
+                            RemoteKeyboard.sendText(lanService, jsonObject.getString("text"));
+                        }
+                    } else if (cmd == WSCmd.SCREEN_KEY_EVENT) {
+                        if (TouchController.get().isControlEnabled()) {
+                            RemoteKeyboard.onKeyEvent(lanService, jsonObject);
+                        }
                     } else if (cmd == WSCmd.PING) {
+                        // 用户可能直接在手机上把输入法切走了，借心跳把键盘通道纠正回来
+                        streamManager.refreshKeyboard();
                         JSONObject pong = new JSONObject();
                         pong.put("cmd", WSCmd.PONG);
                         // 走该连接自己的发送线程，避免和推流线程同时写同一条 socket 把帧写乱

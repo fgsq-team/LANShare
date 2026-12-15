@@ -66,6 +66,12 @@ public class ScreenCaptureService extends Service {
     private static final int FPS = 30;
     /** 软件内投屏的目标帧率上限，实际会被屏幕刷新率和编码器能力再压一次 */
     private static final int FPS_HIGH = 60;
+    /**
+     * 软件内投屏（V5）的长边上限。网页端压到 1280 是给浏览器软解 + 公网带宽；
+     * 这边局域网带宽不是瓶颈，瓶颈在电脑侧 openh264 的解码与像素转换，
+     * 以及部分机型硬件编码器真实支持的尺寸（实测海思在 2560 宽上 configure 失败）。
+     */
+    private static final int MAX_CAST_LONG_SIDE = 2160;
     private static final int AUDIO_SAMPLE_RATE = 48000;
     private static final int AUDIO_CHANNELS = 2;
     private static final long AUDIO_BASE_RETRY_MS = 100;
@@ -464,12 +470,18 @@ public class ScreenCaptureService extends Service {
      * 由编码器的 {@code max-fps-to-encoder} 兜底限帧。
      */
     /**
-     * AUTO_MIRROR + ROTATES_WITH_CONTENT(1&lt;&lt;7)：后者让虚拟屏的 orientation 跟随主屏，
-     * 否则在旋转过的平板（主屏 orientation=ROT_270、虚拟屏=0）上华为会把 layer stack
-     * 非等比裁一块出来，接收端只能看到 2/3 画面。常量用字面量避免 compileSdk 版本差异。
+     * 只要 AUTO_MIRROR，**不能**加 ROTATES_WITH_CONTENT(1&lt;&lt;7)。虚拟屏是按
+     * {@code getRealMetrics} 的<b>当前</b>（已随转屏交换过宽高）尺寸创建的，系统再对这个
+     * 虚拟屏施加一次与主屏相同的旋转，等于转了两次：实测横屏平板（主屏 rotation=ROT_90、
+     * 虚拟屏 2560x1600）出来的码流里，横屏 UI 被顺时针躺倒 90°，左右各一条黑边。
+     *
+     * <p>早年加这个 flag 是为了绕开「旋转后的平板只镜像到 2/3 画面」——那次的根因是虚拟屏
+     * 尺寸停在转屏前的竖屏、和 layer stack 不匹配而被非等比裁切。现在转屏会走
+     * {@link #restartCapture()} 做 resize + setSurface，尺寸始终跟主屏一致，裁切条件已不存在，
+     * 而双重旋转是这里唯一会让画面躺倒的原因。</p>
      */
     private static final int VIRTUAL_DISPLAY_FLAGS =
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR | (1 << 7);
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR;
 
     private VirtualDisplay createVirtualDisplay(MediaProjection projection,
                                                 int width, int height, int fps,
@@ -596,9 +608,14 @@ public class ScreenCaptureService extends Service {
         int wantH;
         int wantFps;
         if (highQuality) {
-            // 软件内投屏：对端硬解，局域网带宽充足，直接给整屏尺寸，再由编码器能力等比压缩
-            wantW = screenW;
-            wantH = screenH;
+            // 软件内投屏也要按长边封顶：对端常常是电脑（LANShare-RS 用 openh264 **软解**），
+            // 帧越大那边解码越慢，转屏后尤其明显。能力表只压高度（海思高 ≤2160）不压宽度，
+            // 所以横屏时整屏 2560x1600 会被原样收下——实测这台 OMX.hisi.video.encoder.avc
+            // 在 2560x1600 上 configureCodec 直接回 -38（EINVAL），画面卡在转屏前那一帧。
+            // 封顶到 2160 后横竖屏都是同一量级（1344x2160 / 2160x1344）。
+            int target = Math.min(longSide, MAX_CAST_LONG_SIDE);
+            wantW = Math.max(2, (int) ((long) screenW * target / longSide) & ~1);
+            wantH = Math.max(2, (int) ((long) screenH * target / longSide) & ~1);
             // 帧率也按设备走：60Hz 屏给 60，120Hz 屏封顶 60，不给低刷屏强塞高帧率
             wantFps = Math.min(FPS_HIGH, Math.round(displayRefreshRate()));
         } else {
@@ -732,8 +749,22 @@ public class ScreenCaptureService extends Service {
      * 变化自动重建解码器。只在事件发生时做一次，稳态帧路径完全不变。</p>
      */
     private void restartCapture() {
+        // 先把旧链路的句柄摘走：buildCapture 会覆写这几个字段，而旧的必须等虚拟屏
+        // 指向新 surface 之后再拆。反过来（先拆后建）会让合成器在这段空窗里对着
+        // 已 abandon 的 surface 反复取帧——实测横屏重配后刷屏
+        // "ANativeWindow::dequeueBuffer failed for display [LANShareScreen] error -19"，
+        // 画面卡在转屏前那一帧。
+        H264StreamDrainer oldDrainer = drainer;
+        Thread oldThread = drainThread;
+        GlScreenRelay oldRelay = relay;
+        MediaCodec oldEncoder = encoder;
+        Surface oldInput = inputSurface;
+        drainer = null;
+        drainThread = null;
+        relay = null;
+        encoder = null;
+        inputSurface = null;
         try {
-            teardownCapture();
             CaptureSetup setup = buildCapture();
             if (virtualDisplay == null) {
                 throw new IOException("VirtualDisplay 已释放，无法复用");
@@ -741,11 +772,20 @@ public class ScreenCaptureService extends Service {
             virtualDisplay.resize(setup.displayW, setup.displayH,
                     getResources().getDisplayMetrics().densityDpi);
             virtualDisplay.setSurface(setup.surface);
+            releaseChain(oldDrainer, oldThread, oldRelay, oldEncoder, oldInput);
             android.util.Log.d("ScreenCaptureService", "capture reconfigured source="
                     + sourceW + "x" + sourceH + " encode=" + width + "x" + height
                     + " display=" + displayW + "x" + displayH + " reuseVD=true");
         } catch (Throwable e) {
             android.util.Log.w("ScreenCaptureService", "capture reconfigure failed: " + e);
+            // 新链路没建起来（或建了一半）：清掉它，把旧句柄放回去继续推流——
+            // 用转屏前的尺寸继续跑，也比整个会话报错退出好。
+            releaseChain(drainer, drainThread, relay, encoder, inputSurface);
+            drainer = oldDrainer;
+            drainThread = oldThread;
+            relay = oldRelay;
+            encoder = oldEncoder;
+            inputSurface = oldInput;
             // 只有 Android 13 及以下还能靠重建虚拟屏兜底；14+ 重建等价于一次新会话，
             // 系统必然再要一次同意，不如明确结束，让用户主动重新发起。
             if (Build.VERSION.SDK_INT < 34) {
@@ -771,35 +811,46 @@ public class ScreenCaptureService extends Service {
      * 状态：旋转重配要用同一个 VirtualDisplay 做 resize + setSurface。
      */
     private void teardownCapture() {
-        if (drainer != null) {
-            drainer.stop();
-            drainer = null;
+        releaseChain(drainer, drainThread, relay, encoder, inputSurface);
+        drainer = null;
+        drainThread = null;
+        relay = null;
+        encoder = null;
+        inputSurface = null;
+    }
+
+    /**
+     * 释放「输出泵 → GL 中继 → 编码器 → 输入面」这条采集链路。顺序不能变：中继的
+     * EGLSurface 是编码器输入 Surface 的消费者，必须先于编码器释放。
+     *
+     * <p>参数显式传入而不是读字段，是因为 {@link #restartCapture()} 要在虚拟屏换绑
+     * <b>之后</b>才拆旧链路，此时字段已经指向新链路。</p>
+     */
+    private static void releaseChain(H264StreamDrainer activeDrainer, Thread activeThread,
+            GlScreenRelay activeRelay, MediaCodec activeEncoder, Surface activeInput) {
+        if (activeDrainer != null) {
+            activeDrainer.stop();
         }
-        if (drainThread != null) {
-            drainThread.interrupt();
+        if (activeThread != null) {
+            activeThread.interrupt();
             try {
-                drainThread.join(1000);
+                activeThread.join(1000);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            drainThread = null;
         }
-        // 中继的 EGLSurface 是编码器输入 Surface 的消费者，必须先于编码器释放
-        if (relay != null) {
-            relay.stop();
-            relay = null;
+        if (activeRelay != null) {
+            activeRelay.stop();
         }
-        if (encoder != null) {
+        if (activeEncoder != null) {
             try {
-                encoder.stop();
+                activeEncoder.stop();
             } catch (Exception ignored) {
             }
-            encoder.release();
-            encoder = null;
+            activeEncoder.release();
         }
-        if (inputSurface != null) {
-            inputSurface.release();
-            inputSurface = null;
+        if (activeInput != null) {
+            activeInput.release();
         }
     }
 

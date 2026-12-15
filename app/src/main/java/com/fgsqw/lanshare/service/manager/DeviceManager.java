@@ -223,6 +223,9 @@ public class DeviceManager {
             device.setDevMode(Device.ANDROID);
             device.setDataVersion(Config.DATA_VERSION);
             device.setInterfaceName(netInfo.getInterfaceName());
+            // 本机标识必须带上：投屏请求 JSON 用的就是这条记录，对端拿不到 uniqueUUid
+            // 就没法判断"这台设备"，同意弹窗里的「以后自动允许这台设备」会整行消失
+            device.setUniqueUUid(Config.uniqueUUid);
             device.setBatteryLevel(batteryLevel[0]);
             device.setChargeStatus((byte) batteryLevel[1]);
             mDeviceList.add(device);

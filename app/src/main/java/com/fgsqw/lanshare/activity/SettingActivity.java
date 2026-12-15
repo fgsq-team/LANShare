@@ -20,6 +20,7 @@ import com.fgsqw.lanshare.config.Config;
 import com.fgsqw.lanshare.config.PreConfig;
 import com.fgsqw.lanshare.dialog.EditTextDialog;
 import com.fgsqw.lanshare.dialog.InfoDialog;
+import com.fgsqw.lanshare.input.RemoteKeyboard;
 import com.fgsqw.lanshare.service.LANService;
 import com.fgsqw.lanshare.service.discovery.DiscoveryMode;
 import com.fgsqw.lanshare.toast.T;
@@ -67,6 +68,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     LinearLayout setting_discovery_mode; // 设备搜索模式
     LinearLayout setting_cast_keep_alive; // 被控方录屏授权保活时长
     LinearLayout setting_cast_trust; // 免确认投屏的设备白名单
+    LinearLayout setting_remote_keyboard; // 远程键盘（输入法）通道
 
     Switch setting_not_recv_dialog_switch;
     Switch setting_open_media_switch;
@@ -100,6 +102,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     TextView tv_discovery_mode; // 设备搜索模式显示文本
     TextView tv_cast_keep_alive;
     TextView tv_cast_trust;
+    TextView tv_remote_keyboard;
 
     PrefUtil prefUtil;
     boolean portUpdate = false;
@@ -144,6 +147,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_discovery_mode = bind(R.id.setting_discovery_mode);
         setting_cast_keep_alive = bind(R.id.setting_cast_keep_alive);
         setting_cast_trust = bind(R.id.setting_cast_trust);
+        setting_remote_keyboard = bind(R.id.setting_remote_keyboard);
 
         setting_not_recv_dialog_switch = bind(R.id.setting_not_recv_dialog_switch);
         setting_open_media_switch = bind(R.id.setting_open_media_switch);
@@ -176,6 +180,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         tv_discovery_mode = bind(R.id.tv_discovery_mode);
         tv_cast_keep_alive = bind(R.id.tv_cast_keep_alive);
         tv_cast_trust = bind(R.id.tv_cast_trust);
+        tv_remote_keyboard = bind(R.id.tv_remote_keyboard);
 
         setting_activity_top_margin_num = bind(R.id.setting_activity_top_margin_num);
 
@@ -208,6 +213,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_discovery_mode.setOnClickListener(this);
         setting_cast_keep_alive.setOnClickListener(this);
         setting_cast_trust.setOnClickListener(this);
+        setting_remote_keyboard.setOnClickListener(this);
 
         setting_not_recv_dialog_switch.setOnCheckedChangeListener(this);
         setting_open_media_switch.setOnCheckedChangeListener(this);
@@ -265,6 +271,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         tv_discovery_mode.setText(discoveryModeLabel(DiscoveryMode.read(this)));
         tv_cast_keep_alive.setText(castKeepAliveLabel(CastAuth.keepAliveMinutes(this)));
         tv_cast_trust.setText(castTrustLabel());
+        refreshKeyboardState();
         setting_not_recv_dialog_switch.setChecked(prefUtil.getBoolean(PreConfig.NOT_RECV_DIALOG, true));
         setting_open_media_switch.setChecked(prefUtil.getBoolean(PreConfig.POEN_MEDIA_PLAYER, true));
         setting_media_select_model_switch.setChecked(prefUtil.getBoolean(PreConfig.MEDIA_SELECT_MODEL, false));
@@ -292,6 +299,25 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_activity_top_margin_num.setText(String.valueOf(setting_activity_top_margin_seekbar.getProgress()));
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 从系统输入法设置回来时，通道可能已经变了
+        refreshKeyboardState();
+    }
+
+    /** 远程键盘当前能做到什么程度，决定这行该提示用户做什么 */
+    private void refreshKeyboardState() {
+        String channel = RemoteKeyboard.status(this);
+        if (RemoteKeyboard.CHANNEL_IME.equals(channel)) {
+            tv_remote_keyboard.setText(R.string.kb_channel_ime);
+        } else if (RemoteKeyboard.CHANNEL_NODE.equals(channel)) {
+            tv_remote_keyboard.setText(R.string.kb_channel_node);
+        } else {
+            tv_remote_keyboard.setText(R.string.kb_channel_none);
+        }
+    }
+
     @SuppressLint("NonConstantResourceId")
     @Override
     public void onClick(View v) {
@@ -314,6 +340,19 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
             }
             case R.id.setting_cast_trust: {
                 showCastTrustDialog();
+                break;
+            }
+            case R.id.setting_remote_keyboard: {
+                if (RemoteKeyboard.isImeSelected(this)) {
+                    RemoteKeyboard.showKeyboardPicker(this);
+                } else {
+                    // 没在系统里启用的输入法不会出现在选择器里，得先去输入法设置里勾上
+                    try {
+                        startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+                    } catch (Exception ignored) {
+                        T.s(R.string.kb_channel_none);
+                    }
+                }
                 break;
             }
             case R.id.setting_dev_name: {

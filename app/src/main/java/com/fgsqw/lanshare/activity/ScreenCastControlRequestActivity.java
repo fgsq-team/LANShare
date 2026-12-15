@@ -1,8 +1,14 @@
 package com.fgsqw.lanshare.activity;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Bundle;
+import android.view.ContextThemeWrapper;
+import android.view.LayoutInflater;
+import android.view.View;
 import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.dialog.InfoDialog;
@@ -28,7 +34,10 @@ public class ScreenCastControlRequestActivity extends Activity {
         final String deviceKey = getIntent()
                 .getStringExtra(ScreenCastControlRequest.EXTRA_DEVICE_KEY);
 
-        InfoDialog d = new InfoDialog(this);
+        // 本页主题是系统 Translucent，不套应用弹窗主题时文字和勾选框都会退回系统样式，
+        // 和应用内其它确认弹窗对不上，所以整页（含标题、按钮、勾选行）统一走 AlertDialogTheme
+        Context themed = new ContextThemeWrapper(this, R.style.AlertDialogTheme);
+        InfoDialog d = new InfoDialog(themed);
         d.setTitle(getString(R.string.screen_cast_control_request_title));
         d.setText(getString(R.string.screen_cast_control_request_message, deviceName));
         d.setLeftButtonText(getString(R.string.screen_cast_control_request_reject));
@@ -36,12 +45,16 @@ public class ScreenCastControlRequestActivity extends Activity {
 
         CheckBox remember = null;
         if (deviceKey != null && !deviceKey.isEmpty()) {
-            remember = new CheckBox(this);
-            remember.setText(R.string.screen_cast_trust_this_device);
-            remember.setTextSize(13);
-            int side = dp(16);
-            remember.setPadding(side, dp(4), side, 0);
-            d.setExtraView(remember);
+            // 勾选行复用应用内多选弹窗的通用行布局：整行可点、文字随主题、勾选框置左
+            View row = LayoutInflater.from(themed)
+                    .inflate(R.layout.info_dialog_list_item, new LinearLayout(themed), false);
+            remember = row.findViewById(R.id.list_item_check);
+            remember.setVisibility(View.VISIBLE);
+            ((TextView) row.findViewById(R.id.list_item_text))
+                    .setText(R.string.screen_cast_trust_this_device);
+            final CheckBox box = remember;
+            row.setOnClickListener(v -> box.toggle());
+            d.setExtraView(row);
         }
         final CheckBox keep = remember;
 
@@ -70,10 +83,6 @@ public class ScreenCastControlRequestActivity extends Activity {
             deviceName = getString(R.string.screen_cast_control_request_unknown_device);
         }
         return deviceName;
-    }
-
-    private int dp(float value) {
-        return (int) (getResources().getDisplayMetrics().density * value + 0.5f);
     }
 
     private void finishWith(boolean agree) {

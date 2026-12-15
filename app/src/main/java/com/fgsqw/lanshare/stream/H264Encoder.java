@@ -40,6 +40,12 @@ public final class H264Encoder {
     private H264Encoder() {
     }
 
+    /** 本机实测配通过的 KEY_PROFILE；{@link Integer#MIN_VALUE} 表示还没试过（-1 是「不声明」） */
+    private static int goodProfile = Integer.MIN_VALUE;
+    /** 本机是否接受 KEY_LOW_LATENCY——公共 API 查不到（compileSdk 33 的 EncoderCapabilities 只有
+     *  bitrateMode/quality/complexity 三个方法），只能实测一次记下来 */
+    private static boolean lowLatencyOk = true;
+
     /** 实际生效的编码参数：VirtualDisplay 必须按这个尺寸建，否则画面会被二次缩放 */
     public static final class Config {
         public final MediaCodec codec;
@@ -76,6 +82,11 @@ public final class H264Encoder {
         int w = size[0];
         int h = size[1];
         int rate = size[2];
+        MediaCodecInfo.CodecCapabilities caps = surfaceCaps(info);
+        if (caps != null) {
+            android.util.Log.d("H264Encoder", "caps profiles=" + profileList(caps)
+                    + " lowLatencyGuess=" + lowLatencyOk);
+        }
 
         IOException last = null;
         // 少数 ROM 的 capabilities 和实际 configure 结果对不上，这里再兜几层：
@@ -83,18 +94,24 @@ public final class H264Encoder {
         for (int attempt = 0; attempt < 4; attempt++) {
             MediaCodec codec = null;
             try {
-                codec = create(w, h, rate, highQuality, info);
+                codec = create(w, h, rate, highQuality, info, caps);
                 return new Config(codec, w, h, rate, bitRate(w, h, rate, highQuality));
             } catch (IOException e) {
                 if (codec != null) {
                     codec.release();
                 }
                 last = e;
+                android.util.Log.w("H264Encoder", "configure failed " + w + "x" + h + "@" + rate
+                        + " attempt=" + attempt, e);
             }
             if (attempt == 0 && rate > 30) {
                 rate = 30;
             } else {
-                w = even(Math.max(2, w * 7 / 8));
+                // 已经 16 对齐的宽度，缩小后继续按 16 落回（软解端的 SIMD 门槛）；
+                // 没对齐过的（能力表声明了 6/10 之类怪值）就别乱抬，保持原来的偶数兜底。
+                w = w % 16 == 0
+                        ? alignDown(Math.max(2, w * 7 / 8), 16)
+                        : even(Math.max(2, w * 7 / 8));
                 h = even(Math.max(2, h * 7 / 8));
             }
         }
@@ -102,22 +119,27 @@ public final class H264Encoder {
     }
 
     public static MediaCodec create(int width, int height, int fps) throws IOException {
-        return create(width, height, fps, false, null);
+        // 远程相机沿用这条：不指定编码器、也不查能力表，交给系统自己挑（相机那路的尺寸由
+        // Camera2 的 preview size 决定，本来就一定在能力范围内，没必要换选择策略）。
+        return create(width, height, fps, false, null, null);
     }
 
     private static MediaCodec create(int width, int height, int fps, boolean highQuality,
-                                      MediaCodecInfo info) throws IOException {
-        int[] profiles = {
-                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline,
-                MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
-                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
-                -1
-        };
+                                      MediaCodecInfo info, MediaCodecInfo.CodecCapabilities caps)
+            throws IOException {
+        // 实测海思这台：profileLevels 报成空，写 KEY_PROFILE 会让 configure 抛 -38；
+        // 也不认 KEY_LOW_LATENCY（-22），而且是「整台都不认」——所以旧代码一轮 4 个 profile
+        // 全挂，再不带 low latency 试一轮又挂 3 个，8 趟 configure 才配通，实测约 190ms。
+        // 转屏会重建编码器（restartCapture），这 190ms 就是画面黑一下的空档，于是把
+        // 「本机实测能用的组合」记在进程里：第二次起基本一趟过。查不到能力表时依然靠
+        // configure 失败逐层降级，行为不会比原来差。
+        int[] profiles = orderedProfiles(caps);
+        boolean lowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && lowLatencyOk;
         IOException last = null;
-        // 只对 KEY_LOW_LATENCY 做两轮降级：个别厂商实现不认这个 key，configure 会直接失败，
-        // 去掉它再试一轮，保证这些机型也还能编码，两轮的码率/画质参数完全一致。
-        boolean lowLatency = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O;
+        // 第一轮带 KEY_LOW_LATENCY；一旦发现是它不被接受，丢掉这个 key 再跑一轮（一轮就够，
+        // 不再逐个 profile 空转）。两轮之外的失败才是尺寸/帧率的问题，交给 open() 去降。
         while (true) {
+            boolean droppedLowLatency = false;
             for (int profile : profiles) {
                 MediaFormat format = MediaFormat.createVideoFormat(MIME, width, height);
                 format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
@@ -139,7 +161,6 @@ public final class H264Encoder {
                     } catch (Exception ignored) {
                     }
                 }
-                // API 26+ 显式要求编码器走低延迟路径（关闭前瞻缓冲），不改码率/画质。
                 if (lowLatency) {
                     format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
                 }
@@ -161,20 +182,116 @@ public final class H264Encoder {
                         codec = MediaCodec.createEncoderByType(MIME);
                     }
                     codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                    goodProfile = profile;
                     return codec;
                 } catch (Exception e) {
                     if (codec != null) {
                         codec.release();
                     }
-                    last = new IOException("H.264 encoder configure failed", e);
+                    if (lowLatency) {
+                        // 带 KEY_LOW_LATENCY 的整轮失败（首个 profile 就挂）说明问题在这个 key
+                        // 而不是 profile，立刻丢掉它重跑，别把剩下的 profile 再白费一遍。
+                        // 丢掉之后仍能配到不支持的 profile，那时 goodProfile 保持未知，
+                        // 下次从空档（-1）先试，不会倒退。
+                        android.util.Log.w("H264Encoder", "drop KEY_LOW_LATENCY after profile="
+                                + profile + ": " + e);
+                        lowLatencyOk = false;
+                        lowLatency = false;
+                        droppedLowLatency = true;
+                        break;
+                    }
+                    last = new IOException("H.264 encoder configure failed profile=" + profile, e);
                 }
             }
-            if (!lowLatency) {
+            if (!droppedLowLatency) {
                 break;
             }
-            lowLatency = false;
+        }
+        if (last == null) {
+            last = new IOException("H.264 encoder has no candidate profile");
         }
         throw last;
+    }
+
+    /** 尝试顺序：本机上次配通过的 profile 排第一，其余按能力表筛，空档（-1）永远兜底 */
+    private static int[] orderedProfiles(MediaCodecInfo.CodecCapabilities caps) {
+        int[] base = supportedProfiles(caps);
+        if (goodProfile < -1) {
+            return base;
+        }
+        for (int i = 0; i < base.length; i++) {
+            if (base[i] == goodProfile) {
+                if (i == 0) {
+                    return base;
+                }
+                int[] swapped = base.clone();
+                swapped[i] = swapped[0];
+                swapped[0] = goodProfile;
+                return swapped;
+            }
+        }
+        // 上次成功的 profile 不在本轮候选里（能力表换了台编码器）：保持原顺序
+        return base;
+    }
+
+    /** 能力表里这台编码器真正支持的 profile，末尾始终补一个「不声明 profile」的兜底档 */
+    private static int[] supportedProfiles(MediaCodecInfo.CodecCapabilities caps) {
+        int[] declared = {
+                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
+                -1
+        };
+        if (caps == null || caps.profileLevels == null || caps.profileLevels.length == 0) {
+            return declared;
+        }
+        int[] out = new int[declared.length];
+        int n = 0;
+        for (int profile : declared) {
+            if (profile < 0) {
+                out[n++] = profile;
+                continue;
+            }
+            for (MediaCodecInfo.CodecProfileLevel pl : caps.profileLevels) {
+                if (pl.profile == profile) {
+                    out[n++] = profile;
+                    break;
+                }
+            }
+        }
+        if (n == 0) {
+            // 能力表只列了我们没试的 profile（个别 ROM 只报 Main/Extended）：既然上次实测
+            // 空档能过，就只试空档，别再把三轮留给注定失败的声明。
+            return goodProfile < -1 ? declared : new int[]{-1};
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    private static String profileList(MediaCodecInfo.CodecCapabilities caps) {
+        StringBuilder sb = new StringBuilder();
+        MediaCodecInfo.CodecProfileLevel[] levels = caps.profileLevels;
+        if (levels != null) {
+            for (MediaCodecInfo.CodecProfileLevel p : levels) {
+                if (sb.length() > 0) {
+                    sb.append(',');
+                }
+                sb.append(p.profile).append('/').append(p.level);
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 取 {@code info} 这台编码器面向 Surface 输入的能力表，拿不到就返回 null（走乐观降级） */
+    private static MediaCodecInfo.CodecCapabilities surfaceCaps(MediaCodecInfo info) {
+        if (info == null) {
+            return null;
+        }
+        try {
+            MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(MIME);
+            return supportsSurface(caps) ? caps : null;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     /**
@@ -184,11 +301,19 @@ public final class H264Encoder {
     private static int[] fitToCodec(int width, int height, int fps, MediaCodecInfo info) {
         MediaCodecInfo.VideoCapabilities caps = videoCapabilities(info);
         if (caps == null) {
-            return new int[]{even(width), even(height), fps};
+            return new int[]{align16(width), even(height), fps};
         }
         try {
             int alignW = Math.max(2, caps.getWidthAlignment());
             int alignH = Math.max(2, caps.getHeightAlignment());
+            // 宽度尽量抬到 16 对齐（前提是能力表声明的对齐本身整除 16）：软件解码端
+            // （openh264 的 write_rgba8）只在宽是 8 的倍数时才走 AVX2，否则整帧退回标量逐像素。
+            // 实测 1348x2160 那一路 YUV→RGBA 要 28.4ms，同帧率对齐到 1344 只要 2.4ms——
+            // 平板投到电脑上「看着比手机卡」就是这几个像素害的。16 而不是 8：多数硬件编码器
+            // 本身按 16 对齐，抬到 16 不会让尺寸落到能力表之外。
+            if (16 % alignW == 0) {
+                alignW = 16;
+            }
             Range<Integer> widths = caps.getSupportedWidths();
             Range<Integer> heights = caps.getSupportedHeights();
             int cappedW = clamp(width, widths.getLower(), widths.getUpper());
@@ -228,7 +353,7 @@ public final class H264Encoder {
             }
             return new int[]{w, h, rate};
         } catch (Exception e) {
-            return new int[]{even(width), even(height), fps};
+            return new int[]{align16(width), even(height), fps};
         }
     }
 
@@ -308,5 +433,10 @@ public final class H264Encoder {
     private static int alignDown(int value, int align) {
         int aligned = value / align * align;
         return Math.max(align, aligned);
+    }
+
+    /** 查询不到能力表时的兜底：宽度直接按 16 对齐，让软解端至少有机会走 SIMD。 */
+    private static int align16(int value) {
+        return Math.max(16, value & ~15);
     }
 }

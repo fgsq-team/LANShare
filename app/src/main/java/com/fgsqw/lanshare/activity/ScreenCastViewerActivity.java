@@ -34,6 +34,7 @@ import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
+import com.fgsqw.lanshare.pojo.Device;
 import com.fgsqw.lanshare.service.CustomDataInputStream;
 import com.fgsqw.lanshare.service.CustomDataOutputStream;
 import com.fgsqw.lanshare.service.LANService;
@@ -62,6 +63,7 @@ public class ScreenCastViewerActivity extends Activity {
 
     private static final String EXTRA_NAME = "cast_device_name";
     private static final String EXTRA_AUDIO = "cast_audio";
+    private static final String EXTRA_DEV_MODE = "cast_dev_mode";
     /** 后台拉起观看页用的全屏 Intent 通知 */
     private static final String INVITE_CHANNEL = "screen_cast_invite";
     private static final int INVITE_NOTIFICATION_ID = 0x5C80;
@@ -79,6 +81,59 @@ public class ScreenCastViewerActivity extends Activity {
     /** 回声开关（记住上次选择） */
     private boolean echoOn = true;
     private TextView echoMenuItem;
+
+    /* --- 输入映射（被控端是电脑时才分流）：触摸直点 / 鼠标指针触摸板 --- */
+    /** 手指落点=屏幕落点：按下就是点在那儿，拖动=按住左键拖。对面是手机时的唯一模式 */
+    private static final int MODE_TOUCH = 0;
+    /** 整屏当触摸板：单指挪光标、单击左键、双击右键、双指上下滑=滚轮 */
+    private static final int MODE_CURSOR = 1;
+    /** 双指滑动后跟着挪光标会两头打架，所以光标只认先落下那根手指 */
+    private static final int NO_POINTER = -1;
+    /** 两次抬起隔多久算一次双击 */
+    private static final long DOUBLE_TAP_MS = 280;
+    /** 触摸板增益：1:1 的话从屏角划到屏角要把手指挪满整块手机屏，手指行程比屏幕短得多 */
+    private static final float PAD_GAIN = 1.8f;
+    /** 滚轮攒位移下发间隔：每个 MotionEvent 都发一次会把 60Hz 采样原样灌进链路 */
+    private static final long SCROLL_SEND_MS = 60;
+    /** 当前映射模式，新会话一律从触摸开始 */
+    private int inputMode = MODE_TOUCH;
+    /** 发起投屏时按设备代号的判定，状态帧报了输入模型之后由它覆盖 */
+    private boolean peerIsDesktop;
+    /** 发送端自报的输入模型（{@code cursor}/{@code touch}/{@code none}），null=还没报 */
+    private String peerInput;
+    private TextView touchModeItem;
+    private TextView cursorModeItem;
+    /** 底部三大金刚键那一排：对面是电脑时全是无效按钮，收起来 */
+    private View navRow;
+    /** 紧跟那排按钮的分隔线，跟着一起收，否则收起后是两道挨在一起的线 */
+    private View navDivider;
+
+    /* --- 触摸板会话状态 --- */
+    /** 虚拟光标在被控端屏幕上的归一化位置；被控端画面里那个真光标就是它的回执 */
+    private float padX = 0.5f;
+    private float padY = 0.5f;
+    /** 正在驱动光标的手指 pointerId */
+    private int padPointer = NO_POINTER;
+    /** 起笔位置：位移不超过 touchSlop 才算一次点击 */
+    private float padDownX;
+    private float padDownY;
+    /** 上一次的采样位置，光标按它的增量走 */
+    private float padLastX;
+    private float padLastY;
+    /** 上一次判定为点击的那笔抬起位置，双击要求两笔挨得够近 */
+    private float padUpX;
+    private float padUpY;
+    private boolean padDragged;
+    /** 压着等双击窗口的待发单击：窗口内再来一笔就近抬起就撤掉它改发右键 */
+    private Runnable padPendingClick;
+    /** 双指滚动的上一批中点与已攒下没发的位移（归一化，正号=向上/向右） */
+    private float scrollLastX;
+    private float scrollLastY;
+    private float scrollDx;
+    private float scrollDy;
+    private long scrollSentAt;
+    /** 一次下发封住的滚动上限：快速甩一下不该把整页内容直接掀过去 */
+    private static final float SCROLL_MAX = 0.5f;
 
     /* --- 悬浮可拖动圆钮 + 可扩展弹出菜单 --- */
     /** 悬浮圆钮本身，拖动它改变位置 */
@@ -142,8 +197,10 @@ public class ScreenCastViewerActivity extends Activity {
      * @param service    LAN 服务，可能为空（服务刚被系统回收时）
      * @param deviceName 发送端设备名，用于标题展示
      * @param audio      是否带声音（发送端决定的，界面不再单独开关）
+     * @param devMode    发送端设备代号（{@code Device.WINDOWS} 等），决定给不给鼠标指针模式；
+     *                   发送端后面报了输入模型时以报的为准
      */
-    public static void open(LANService service, String deviceName, boolean audio) {
+    public static void open(LANService service, String deviceName, boolean audio, int devMode) {
         Context context = service != null ? service : App.getInstance();
         if (context == null) {
             return;
@@ -151,6 +208,7 @@ public class ScreenCastViewerActivity extends Activity {
         Intent intent = new Intent(context, ScreenCastViewerActivity.class);
         intent.putExtra(EXTRA_NAME, deviceName);
         intent.putExtra(EXTRA_AUDIO, audio);
+        intent.putExtra(EXTRA_DEV_MODE, devMode);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         // 前台时直接拉起，零额外步骤、延迟最低
         if (App.isForeground()) {
@@ -255,9 +313,16 @@ public class ScreenCastViewerActivity extends Activity {
 
         floatPrefs = getSharedPreferences(PREF_NAME, MODE_PRIVATE);
         // 三大金刚键：一次点击一个全局动作，走独立帧，不掺进触摸链里
+        navRow = menuView.findViewById(R.id.cast_nav_row);
+        navDivider = menuView.findViewById(R.id.cast_nav_divider);
         menuView.findViewById(R.id.cast_nav_recents).setOnClickListener(v -> sendKey("recents"));
         menuView.findViewById(R.id.cast_nav_home).setOnClickListener(v -> sendKey("home"));
         menuView.findViewById(R.id.cast_nav_back).setOnClickListener(v -> sendKey("back"));
+        // 输入映射分流（仅对面是电脑时给选）：默认触摸直点，可切鼠标指针触摸板
+        touchModeItem = addMenuItem(touchModeLabel(), v -> setInputMode(MODE_TOUCH));
+        cursorModeItem = addMenuItem(cursorModeLabel(), v -> setInputMode(MODE_CURSOR));
+        peerIsDesktop = isDesktop(getIntent().getIntExtra(EXTRA_DEV_MODE, Device.UNKNOW));
+        applyInputUi();
         // 手指回声：本机立刻画出自己的手指位置，画面还没跟上也知道摸到了哪。
         // 有人嫌它挡画面，所以做成开关并记住选择。
         echoOn = floatPrefs.getBoolean(PREF_ECHO, true);
@@ -433,8 +498,9 @@ public class ScreenCastViewerActivity extends Activity {
 
     /**
      * 触摸回传：和网页端完全一样的归一化坐标（0~1），发送端再乘真实屏幕尺寸注入。
-     * 每根手指带自己的 pointerId，发送端按 id 各维护一条手势链，所以多指（最多三指）
-     * 能同时按下、同时移动；单指路径与以前完全一致。
+     * <p>对面是安卓时只有一条路：手指就是手指，多指（最多三指）各自带 pointerId 组成手势链。
+     * 对面是电脑时按悬浮菜单选的映射分流——{@link #MODE_TOUCH} 仍旧直点，
+     * {@link #MODE_CURSOR} 则把整块画面当触摸板（详见 {@link #forwardTrackpad}）。</p>
      */
     private void setupTouch() {
         echoView.setOnTouchListener((v, event) -> {
@@ -450,42 +516,364 @@ public class ScreenCastViewerActivity extends Activity {
             if (action == MotionEvent.ACTION_DOWN && menuPopup != null && menuPopup.isShowing()) {
                 dismissMenu();
             }
-            int w = v.getWidth();
-            int h = v.getHeight();
-            long downTime = event.getDownTime();
-            switch (action) {
-                case MotionEvent.ACTION_DOWN:
-                case MotionEvent.ACTION_POINTER_DOWN:
-                    // 这里刻意不调 requestUnbufferedDispatch：实测它禁止事件合并后，
-                    // 每批只剩 2 个采样点、间隔反而从 33ms 涨到 43ms。观看页 UI 线程
-                    // 每帧都要跑视频渲染，能派发几次是固定的，那就不如让系统把这一帧里的
-                    // 采样合并成一批带 history 一起送来——同样一次派发，能多带 2~3 个点。
-                    sendTouchPoint(r, "begin", event.getActionIndex(), event, w, h, downTime);
-                    break;
-                case MotionEvent.ACTION_MOVE:
-                    diagTouchMove(event);
-                    // 一帧里可能同时有多根手指在动，逐指上报，谁也别替谁
-                    for (int i = 0, n = event.getPointerCount(); i < n; i++) {
-                        sendTouchPoint(r, "move", i, event, w, h, downTime);
-                    }
-                    break;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_POINTER_UP:
-                    sendTouchPoint(r, "end", event.getActionIndex(), event, w, h, downTime);
-                    break;
-                case MotionEvent.ACTION_CANCEL:
-                    // 系统把手势收走了：每根还按着的手指都要报一次抬起，
-                    // 否则被控端会一直停在按下状态
-                    for (int i = 0, n = event.getPointerCount(); i < n; i++) {
-                        sendTouchPoint(r, "end", i, event, w, h, downTime);
-                    }
-                    break;
-                default:
-                    break;
+            if (desktopTarget()) {
+                if (inputMode == MODE_CURSOR) {
+                    forwardTrackpad(r, event, v.getWidth(), v.getHeight());
+                } else {
+                    forwardScreenTouch(r, event, v.getWidth(), v.getHeight());
+                }
+            } else {
+                forwardGestureTouch(r, event, v.getWidth(), v.getHeight());
             }
             return true;
         });
     }
+
+    /** 对面是安卓：原有的多指手势链，一根手指一条，逐指上报 */
+    private void forwardGestureTouch(ScreenCastReceiver r, MotionEvent event, int w, int h) {
+        long downTime = event.getDownTime();
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                // 这里刻意不调 requestUnbufferedDispatch：实测它禁止事件合并后，
+                // 每批只剩 2 个采样点、间隔反而从 33ms 涨到 43ms。观看页 UI 线程
+                // 每帧都要跑视频渲染，能派发几次是固定的，那就不如让系统把这一帧里的
+                // 采样合并成一批带 history 一起送来——同样一次派发，能多带 2~3 个点。
+                sendTouchPoint(r, "begin", event.getActionIndex(), event, w, h, downTime);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                diagTouchMove(event);
+                // 一帧里可能同时有多根手指在动，逐指上报，谁也别替谁
+                for (int i = 0, n = event.getPointerCount(); i < n; i++) {
+                    sendTouchPoint(r, "move", i, event, w, h, downTime);
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                sendTouchPoint(r, "end", event.getActionIndex(), event, w, h, downTime);
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                // 系统把手势收走了：每根还按着的手指都要报一次抬起，
+                // 否则被控端会一直停在按下状态
+                for (int i = 0, n = event.getPointerCount(); i < n; i++) {
+                    sendTouchPoint(r, "end", i, event, w, h, downTime);
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    /**
+     * 对面是电脑 + 触摸映射：手指怎么动，被控端就怎么被摸。
+     * <p>帧里带 {@code via:"touch"}，被控端走 Windows 的触摸注入（{@code InjectTouchInput}），
+     * 每一根手指是一个真 contact，系统光标全程不参与——所以画面上不会出现鼠标箭头，
+     * 双指缩放、双指滚动由被控端自己解释。不支持触摸注入的被控端会自己退回鼠标事件。</p>
+     */
+    private void forwardScreenTouch(ScreenCastReceiver r, MotionEvent event, int w, int h) {
+        long downTime = event.getDownTime();
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                sendTouchPoint(r, "begin", event.getActionIndex(), event, w, h, downTime, "touch");
+                break;
+            case MotionEvent.ACTION_MOVE: {
+                diagTouchMove(event);
+                // 被控端要的是"桌面上此刻全部接触点"，逐指各发一条，谁也别替谁
+                for (int i = 0, n = event.getPointerCount(); i < n; i++) {
+                    sendTouchPoint(r, "move", i, event, w, h, downTime, "touch");
+                }
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                sendTouchPoint(r, "end", event.getActionIndex(), event, w, h, downTime, "touch");
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                // 系统把手势收走了：每根还按着的手指都要报一次抬起，
+                // 否则被控端会一直停在那根手指按着的状态
+                for (int i = 0, n = event.getPointerCount(); i < n; i++) {
+                    sendTouchPoint(r, "end", i, event, w, h, downTime, "touch");
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    /**
+     * 对面是电脑 + 鼠标指针：整块画面当触摸板。
+     * <ul>
+     *   <li>单指挪动 = 光标按位移走（相对移动，不去"跳到手指对应的那个绝对位置"——
+     *       手机画面比被控端屏幕小得多，绝对映射会让手指行程不够用）</li>
+     *   <li>单击 = 左键，双击 = 右键，两笔挨得够近且都在双击窗口内</li>
+     *   <li>双指上下/左右滑 = 滚轮，攒成段下发，见 {@link #accumulateScroll}</li>
+     * </ul>
+     * 光标位置只在本机维护，发出去的一直是"被控端屏幕上的归一化坐标"，所以被控端不需要
+     * 知道这里有个触摸板；画面里那个真光标就是它的回执。
+     */
+    private void forwardTrackpad(ScreenCastReceiver r, MotionEvent event, int w, int h) {
+        long downTime = event.getDownTime();
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                padPointer = event.getPointerId(0);
+                padDownX = padLastX = event.getX(0);
+                padDownY = padLastY = event.getY(0);
+                padDragged = false;
+                scrollLastX = padDownX;
+                scrollLastY = padDownY;
+                break;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (event.getPointerCount() >= 2) {
+                    // 第二根手指落下来 = 这一笔是滚动，既不是点击也不是挪光标
+                    flushScroll(r);
+                    cancelPendingClick();
+                    padPointer = NO_POINTER;
+                    scrollLastX = (event.getX(0) + event.getX(1)) / 2f;
+                    scrollLastY = (event.getY(0) + event.getY(1)) / 2f;
+                }
+                break;
+            case MotionEvent.ACTION_MOVE: {
+                diagTouchMove(event);
+                if (event.getPointerCount() >= 2) {
+                    accumulateScroll(event, w, h);
+                } else {
+                    int index = event.findPointerIndex(padPointer);
+                    if (index >= 0) {
+                        movePadCursor(r, event, index, w, h, downTime);
+                    }
+                }
+                break;
+            }
+            case MotionEvent.ACTION_POINTER_UP: {
+                if (event.getPointerCount() > 2) {
+                    break;   // 三指以上还按着，滚动继续
+                }
+                // 双指里抬起一根：这一笔滚动收尾，剩下那根只当抬走，不再顺带变成点击
+                flushScroll(r);
+                int rest = event.getActionIndex() == 0 ? 1 : 0;
+                if (rest < event.getPointerCount()) {
+                    padPointer = event.getPointerId(rest);
+                    // 接着用剩下那根挪光标前，得把增量锚点搬到它当前指位，否则一等比就跳一屏
+                    padLastX = event.getX(rest);
+                    padLastY = event.getY(rest);
+                } else {
+                    padPointer = NO_POINTER;
+                }
+                padDragged = true;
+                break;
+            }
+            case MotionEvent.ACTION_UP: {
+                flushScroll(r);
+                int index = event.findPointerIndex(padPointer);
+                padPointer = NO_POINTER;
+                if (index >= 0 && !padDragged) {
+                    scheduleClick(r, event, index);
+                }
+                break;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                flushScroll(r);
+                cancelPendingClick();
+                padPointer = NO_POINTER;
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** 单指位移 → 光标位置：按增益折算成被控端屏幕的归一化增量，夹在屏内 */
+    private void movePadCursor(ScreenCastReceiver r, MotionEvent event, int index,
+                               int w, int h, long downTime) {
+        float x = event.getX(index);
+        float y = event.getY(index);
+        float dx = (x - padLastX) * PAD_GAIN / w;
+        float dy = (y - padLastY) * PAD_GAIN / h;
+        padLastX = x;
+        padLastY = y;
+        if (Math.abs(x - padDownX) > touchSlop || Math.abs(y - padDownY) > touchSlop) {
+            padDragged = true;
+        }
+        padX = clamp01(padX + dx);
+        padY = clamp01(padY + dy);
+        if (dx == 0f && dy == 0f) {
+            return;   // 手指没动就别刷链路
+        }
+        sendPadPoint(r, "move", event.getPointerId(index), padX, padY,
+                Math.max(0, event.getEventTime() - downTime), 0);
+    }
+
+    /**
+     * 攒双指位移：手指往上挪 → 内容往下滚 → 滚轮是负的，与被控端"正号=向上"的约定一致。
+     * 每个 MotionEvent 都发等于把 60Hz 采样原样灌进链路，所以按 {@link #SCROLL_SEND_MS} 合段。
+     */
+    private void accumulateScroll(MotionEvent event, int w, int h) {
+        float cx = (event.getX(0) + event.getX(1)) / 2f;
+        float cy = (event.getY(0) + event.getY(1)) / 2f;
+        scrollDx += (cx - scrollLastX) / w;
+        scrollDy += (cy - scrollLastY) / h;
+        scrollLastX = cx;
+        scrollLastY = cy;
+        if (SystemClock.elapsedRealtime() - scrollSentAt >= SCROLL_SEND_MS) {
+            flushScroll(receiver);
+        }
+    }
+
+    /** 把攒下的位移作为一段滚轮发出去，超出上限的部分直接丢掉（宁可不滚完，也不要掀页） */
+    private void flushScroll(ScreenCastReceiver r) {
+        if (r == null || (scrollDx == 0f && scrollDy == 0f)) {
+            return;
+        }
+        r.sendScroll(padX, padY, clampScroll(scrollDx), clampScroll(scrollDy));
+        scrollDx = 0f;
+        scrollDy = 0f;
+        scrollSentAt = SystemClock.elapsedRealtime();
+    }
+
+    private static float clampScroll(float value) {
+        return Math.max(-SCROLL_MAX, Math.min(SCROLL_MAX, value));
+    }
+
+    /**
+     * 一笔没挪动的抬起：可能是单击，也可能是双击的后半。
+     * <p>单击压着 {@value #DOUBLE_TAP_MS}ms 再发——早发一步，"双击右键"就变成"先左键再右键"，
+     * 那一下左键可能已经点开了什么。第二笔是否算双击，就看这一笔的单击还没发出去
+     * （定时器一响窗口就关了）且两笔挨得够近；真错过窗口，退化成两次左键，等于系统自己的
+     * 双击，不会点错地方。</p>
+     */
+    private void scheduleClick(ScreenCastReceiver r, MotionEvent event, int index) {
+        float x = event.getX(index);
+        float y = event.getY(index);
+        boolean near = Math.abs(x - padUpX) < dp(36) && Math.abs(y - padUpY) < dp(36);
+        if (padPendingClick != null && near) {
+            cancelPendingClick();
+            sendPadClick(r, 2);      // 右键
+            padUpX = x;
+            padUpY = y;
+            return;
+        }
+        padUpX = x;
+        padUpY = y;
+        // 上一笔的单击还压着又不构成双击：当场结算它，别让两笔的待发回调互相覆盖
+        if (padPendingClick != null) {
+            Runnable prev = padPendingClick;
+            mainHandler.removeCallbacks(prev);
+            padPendingClick = null;
+            prev.run();
+        }
+        final ScreenCastReceiver bound = r;
+        padPendingClick = () -> {
+            padPendingClick = null;
+            sendPadClick(bound, 0);  // 左键
+        };
+        mainHandler.postDelayed(padPendingClick, DOUBLE_TAP_MS);
+    }
+
+    private void cancelPendingClick() {
+        if (padPendingClick != null) {
+            mainHandler.removeCallbacks(padPendingClick);
+            padPendingClick = null;
+        }
+    }
+
+    /** 一次点击 = 按下 + 抬起，同一位置、同一个键位号（0 左 2 右，与被控端 win.rs 的表一致） */
+    private void sendPadClick(ScreenCastReceiver r, int button) {
+        if (r == null) {
+            return;
+        }
+        sendPadPoint(r, "begin", 0, padX, padY, 0, button);
+        sendPadPoint(r, "end", 0, padX, padY, 0, button);
+    }
+
+    /**
+     * 上报一个坐标由触摸板算出来的采样：字段与 {@link #sendTouchPoint} 同一套，
+     * 只是位置来自虚拟光标而不是手指，另外多带一个 {@code btn} 键位号（安卓那边不读它）。
+     */
+    private void sendPadPoint(ScreenCastReceiver r, String phase, int pointerId,
+                              float nx, float ny, long dt, int button) {
+        JSONObject json = touchJson;
+        json.clear();
+        json.put("phase", phase);
+        json.put("id", pointerId);
+        json.put("x", nx);
+        json.put("y", ny);
+        json.put("dt", dt);
+        json.put("t", SystemClock.elapsedRealtime());
+        json.put("seq", ++touchSeq);
+        json.put("btn", button);
+        r.sendTouch(json);
+    }
+
+    /** 对面是不是电脑：状态帧报了输入模型就以它为准，没报就按发起投屏时的设备代号 */
+    private boolean desktopTarget() {
+        if (peerInput != null) {
+            return "cursor".equals(peerInput);
+        }
+        return peerIsDesktop;
+    }
+
+    private static boolean isDesktop(int devMode) {
+        return devMode == Device.WINDOWS || devMode == Device.LINUX || devMode == Device.MAC_OS;
+    }
+
+    /** 切换映射模式（悬浮菜单里那一档），换档时把触摸板状态清干净 */
+    private void setInputMode(int mode) {
+        if (inputMode == mode) {
+            return;
+        }
+        inputMode = mode;
+        resetPad();
+        applyInputUi();
+        T.s(mode == MODE_CURSOR ? R.string.screen_cast_mode_cursor_tip
+                : R.string.screen_cast_mode_touch_tip);
+    }
+
+    /**
+     * 按对面是什么设备重排悬浮菜单：电脑才给"触摸 / 鼠标指针"这两档，
+     * 手机则相反——那边没有光标可指，鼠标模式无从谈起，只留三大金刚键。
+     */
+    private void applyInputUi() {
+        boolean desktop = desktopTarget();
+        if (!desktop) {
+            inputMode = MODE_TOUCH;
+            resetPad();
+        }
+        int modeVis = desktop ? View.VISIBLE : View.GONE;
+        touchModeItem.setVisibility(modeVis);
+        cursorModeItem.setVisibility(modeVis);
+        touchModeItem.setText(touchModeLabel());
+        cursorModeItem.setText(cursorModeLabel());
+        if (navRow != null) {
+            int navVis = desktop ? View.GONE : View.VISIBLE;
+            navRow.setVisibility(navVis);
+            if (navDivider != null) {
+                navDivider.setVisibility(navVis);
+            }
+        }
+    }
+
+    /** 触摸档菜单文案 */
+    private String touchModeLabel() {
+        return (inputMode == MODE_TOUCH ? "✓ " : "○ ") + getString(R.string.screen_cast_mode_touch);
+    }
+
+    /** 鼠标指针档菜单文案 */
+    private String cursorModeLabel() {
+        return (inputMode == MODE_CURSOR ? "✓ " : "○ ") + getString(R.string.screen_cast_mode_cursor);
+    }
+
+    /** 把虚拟光标和未发完的手势一律复位（换模式、换会话、对面换了设备类型） */
+    private void resetPad() {
+        cancelPendingClick();
+        padPointer = NO_POINTER;
+        padDragged = false;
+        scrollDx = 0f;
+        scrollDy = 0f;
+        padX = 0.5f;
+        padY = 0.5f;
+    }
+
 
     /**
      * 触摸采集质量统计：每秒一行。
@@ -560,12 +948,24 @@ public class ScreenCastViewerActivity extends Activity {
      */
     private void sendTouchPoint(ScreenCastReceiver r, String phase, int index, MotionEvent event,
                                 int w, int h, long downTime) {
+        sendTouchPoint(r, phase, index, event, w, h, downTime, null);
+    }
+
+    /**
+     * @param via 被控端该按哪种输入设备解释这一笔；{@code "touch"} = 注入真触摸点，
+     *            {@code null} = 沿用被控端自己的默认模型（安卓是手势，电脑是鼠标）
+     */
+    private void sendTouchPoint(ScreenCastReceiver r, String phase, int index, MotionEvent event,
+                                int w, int h, long downTime, String via) {
         JSONObject json = touchJson;
         json.clear();
         json.put("phase", phase);
         json.put("id", event.getPointerId(index));
         json.put("x", clamp01(event.getX(index) / w));
         json.put("y", clamp01(event.getY(index) / h));
+        if (via != null) {
+            json.put("via", via);
+        }
         // dt：相对按下的毫秒偏移。发送端按它算每段注入时长，比墙钟更稳（不受两机时钟影响）
         json.put("dt", Math.max(0, event.getEventTime() - downTime));
         json.put("t", SystemClock.elapsedRealtime());
@@ -853,6 +1253,13 @@ public class ScreenCastViewerActivity extends Activity {
         closing = false;
         videoWidth = 0;
         videoHeight = 0;
+        // 新会话可能是另一台设备：映射模式一律退回触摸，对面类型重新按 Intent 判定
+        peerInput = null;
+        peerIsDesktop = isDesktop(getIntent().getIntExtra(EXTRA_DEV_MODE, Device.UNKNOW));
+        controlAvailable = null;
+        inputMode = MODE_TOUCH;
+        resetPad();
+        applyInputUi();
         hintView.setVisibility(View.VISIBLE);
         Object[] session = ScreenCastPending.take();
         if (session == null) {
@@ -926,6 +1333,18 @@ public class ScreenCastViewerActivity extends Activity {
                             : R.string.screen_cast_control_need_accessibility);
                 });
             }
+
+            @Override
+            public void onInputModel(String model) {
+                runOnUiThread(() -> {
+                    if (!isCurrent() || model.equals(peerInput)) {
+                        return;
+                    }
+                    peerInput = model;
+                    // 对面自己报的模型比设备代号可信：同一台机器有没有注入实现只有它知道
+                    applyInputUi();
+                });
+            }
         });
         bound[0] = r;
         receiver = r;
@@ -965,6 +1384,8 @@ public class ScreenCastViewerActivity extends Activity {
     protected void onDestroy() {
         active = false;
         dismissMenu();
+        // 排在双击窗口里的待发单击不能活过这个界面，否则它对着已停的 receiver 再点一下
+        cancelPendingClick();
         if (receiver != null) {
             receiver.stop();
             receiver = null;

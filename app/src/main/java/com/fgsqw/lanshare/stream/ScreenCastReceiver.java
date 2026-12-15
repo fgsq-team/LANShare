@@ -173,6 +173,14 @@ public final class ScreenCastReceiver {
         /** 发送端无障碍服务（反向控制能力）是否可用，供观看页提示用户 */
         default void onControlState(boolean enabled) {
         }
+
+        /**
+         * 发送端的指针输入模型：{@code "touch"} / {@code "cursor"}，老版本不发这个字段。
+         * <p>观看页拿它区分"对面是手机还是电脑"——{@code cursor} 才有鼠标指针（触摸板）模式，
+         * 安卓导航键那排按钮则相反只在 {@code touch} 时才显示。</p>
+         */
+        default void onInputModel(String model) {
+        }
     }
 
     public ScreenCastReceiver(Socket socket, CustomDataInputStream in, CustomDataOutputStream out,
@@ -415,9 +423,14 @@ public final class ScreenCastReceiver {
                 JSONObject status = JSONObject.parseObject(
                         new String(payload, StandardCharsets.UTF_8));
                 boolean enabled = status != null && status.getBooleanValue("enabled");
-                android.util.Log.d("ScreenCastReceiver", "control status enabled=" + enabled);
+                String model = status == null ? null : status.getString("input");
+                android.util.Log.d("ScreenCastReceiver", "control status enabled=" + enabled
+                        + " input=" + model);
                 if (listener != null) {
                     listener.onControlState(enabled);
+                    if (model != null && model.length() > 0) {
+                        listener.onInputModel(model);
+                    }
                 }
                 break;
             }
@@ -1209,6 +1222,28 @@ public final class ScreenCastReceiver {
             JSONObject json = new JSONObject();
             json.put("key", key);
             enqueueOut(ScreenCastProtocol.TYPE_KEY,
+                    json.toJSONString().getBytes(StandardCharsets.UTF_8), false);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * 一段滚动（触摸板双指滑动）：位移按发送端屏幕归一化，正号 = 向上/向右，
+     * 与网页 22 号 {@code SCREEN_SCROLL} 同一套字段，发送端两条路共用同一段注入。
+     * <p>每段都代表实际滚过的量，不参与"积压时丢采样"——丢了就等于用户白滚一截，
+     * 所以频次由界面侧合并节流（见 {@code ScreenCastViewerActivity}）。</p>
+     */
+    public void sendScroll(float x, float y, float dx, float dy) {
+        if (!running) {
+            return;
+        }
+        try {
+            JSONObject json = new JSONObject();
+            json.put("x", x);
+            json.put("y", y);
+            json.put("dx", dx);
+            json.put("dy", dy);
+            enqueueOut(ScreenCastProtocol.TYPE_SCROLL,
                     json.toJSONString().getBytes(StandardCharsets.UTF_8), false);
         } catch (Exception ignored) {
         }

@@ -4,9 +4,11 @@ import android.content.Context;
 
 import com.alibaba.fastjson.JSONObject;
 import com.fgsqw.httpserver.websocket.WebSocketServer;
+import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.activity.CameraCaptureActivity;
 import com.fgsqw.lanshare.activity.ScreenCaptureActivity;
 import com.fgsqw.lanshare.constants.WSCmd;
+import com.fgsqw.lanshare.input.RemoteKeyboard;
 import com.fgsqw.lanshare.service.CameraCaptureService;
 import com.fgsqw.lanshare.service.ScreenCaptureService;
 
@@ -63,6 +65,8 @@ public final class StreamManager {
     private volatile boolean audioActive;
     private volatile String audioMime;
     private volatile byte[] audioInit;
+    /** 上次推给网页的键盘通道，输入法是用户在手机上切的，服务端只能靠心跳复查 */
+    private volatile String kbChannel = RemoteKeyboard.CHANNEL_NONE;
 
     private StreamManager(int statusCmd, boolean camera) {
         this.statusCmd = statusCmd;
@@ -297,6 +301,19 @@ public final class StreamManager {
     }
 
     /**
+     * 网页心跳时复查键盘通道：用户直接在手机上切了输入法，服务端收不到任何事件，
+     * 只有这里能发现并让网页的引导提示跟着变。通道没变就不推状态，避免每 20 秒刷一次页面。
+     */
+    public synchronized void refreshKeyboard() {
+        if (camera) {
+            return;
+        }
+        if (!RemoteKeyboard.status(App.getInstance()).equals(kbChannel)) {
+            broadcastStatus(status, message);
+        }
+    }
+
+    /**
      * 远程控制状态变化：重新推一条状态，网页按钮和主界面提示条都会同步。
      */
     public synchronized void setControlEnabled(boolean enabled) {
@@ -433,6 +450,12 @@ public final class StreamManager {
         if (!camera) {
             object.put("audio", audioActive);
             object.put("control", controlEnabled);
+            // 输入模型：网页指针在这台机器上解释成触屏手势（touch）还是系统光标（cursor）。
+            // 两端共用同一份网页，滚轮/右键/导航键的语义全靠这个字段分流。
+            object.put("input", "touch");
+            // 键盘通道决定网页能不能引导用户去切输入法，跟着状态一起报，省一条命令
+            kbChannel = RemoteKeyboard.status(App.getInstance());
+            object.put("kb", kbChannel);
             String amime = audioMime;
             if (amime != null) {
                 object.put("amime", amime);

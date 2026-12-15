@@ -9,9 +9,9 @@ if (keystorePropertiesFile.exists()) {
 
 def versionMajor = 1
 def versionMinor = 3
-def versionPatch = 4
+def versionPatch = 5
 def versionRevision = 1
-def versionDate = "261213"
+def versionDate = "261215"
 def versionBuild = 1
 
 android {
