@@ -86,14 +86,29 @@
     <string name="camera_unsupported">当前系统不支持远程相机</string>
     <string name="camera_permission_denied">已拒绝相机权限</string>
     <string name="stream_stop">停止</string>
-    <string name="stream_alert_screen">有其他设备正在查看本机屏幕</string>
-    <string name="stream_alert_camera">有其他设备正在查看本机相机</string>
-    <string name="stream_alert_both">有其他设备正在查看本机屏幕和相机</string>
-    <string name="stream_alert_screen_control">有其他设备正在查看并控制本机屏幕</string>
-    <string name="stream_alert_both_control">有其他设备正在查看本机屏幕、相机并控制屏幕</string>
+    <string name="stream_alert_screen">有其他设备正在查看本机屏幕，点按查看详情</string>
+    <string name="stream_alert_camera">有其他设备正在查看本机相机，点按查看详情</string>
+    <string name="stream_alert_both">有其他设备正在查看本机屏幕和相机，点按查看详情</string>
+    <string name="stream_alert_screen_control">有其他设备正在查看并控制本机屏幕，点按查看详情</string>
+    <string name="stream_alert_both_control">有其他设备正在查看本机屏幕、相机并控制屏幕，点按查看详情</string>
     <string name="screen_control_channel">远程控制</string>
     <string name="screen_control_active">有其他设备正在控制本机屏幕</string>
-    <string name="screen_control_notification">点按可停止远程控制</string>
+    <string name="screen_control_notification">点按可查看是哪台设备在控制本机</string>
+    <!-- 常驻通知正文点名对端，详情弹窗展开通道、设备与时长 -->
+    <string name="screen_control_notification_fmt">%1$s 正在控制本机，点按查看详情</string>
+    <string name="screen_control_detail_title">谁在访问本机屏幕</string>
+    <string name="screen_control_detail_fmt">通道：%1$s\n对端设备：%2$s\n当前状态：%3$s\n已持续：%4$s</string>
+    <string name="screen_control_detail_state_control">正在操作本机屏幕</string>
+    <string name="screen_control_detail_state_watch">仅在查看画面，未开放控制</string>
+    <!-- 通道按"对端是什么"分类，不按软件内投屏/网页这两条代码路径分：从 PC 客户端
+         直连过来却写"网页端"，等于把这条信息说反 -->
+    <string name="screen_control_detail_channel_pc">电脑（PC 客户端）</string>
+    <string name="screen_control_detail_channel_mobile">移动设备（另一台手机）</string>
+    <string name="screen_control_detail_channel_web">网页端（浏览器投屏页）</string>
+    <string name="screen_control_detail_channel_other">其他设备</string>
+    <string name="screen_control_detail_unknown">未识别的对端设备</string>
+    <string name="screen_control_detail_none">当前没有设备在访问本机</string>
+    <string name="screen_control_detail_stop">停止控制</string>
     <string name="screen_control_request_title">允许其他设备控制屏幕？</string>
     <string name="screen_control_request_message">开启后，对方设备可以用鼠标或触摸模拟点击本机屏幕，请只在你信任的设备上开启。随时可以通过通知栏停止。</string>
     <string name="screen_control_cast_request_title">允许对方控制屏幕？</string>
@@ -101,6 +116,10 @@
     <string name="screen_control_cast_request_channel">远程控制申请</string>
     <string name="screen_control_cast_request_notification_title">对方请求控制屏幕</string>
     <string name="screen_control_cast_request_notification_text">点按开启无障碍服务，允许对方控制本机屏幕</string>
+    <!-- 系统开关还开着、无障碍服务却被判死：这时不能再说"去开启"，得让用户关一次再开 -->
+    <string name="screen_control_stalled_title">无障碍服务未连上</string>
+    <string name="screen_control_stalled_message">LANShare 的无障碍开关仍然开着，但服务已被系统停用，对方的触摸注入不进来。请到无障碍设置里把 LANShare 关掉，再重新打开；期间请保持 LANShare 在后台存活。</string>
+    <string name="screen_control_reopen_guide">请在无障碍设置里把 LANShare 关掉再重新打开</string>
     <string name="screen_cast_control_request_waiting">正在等待对方同意投屏，请稍候</string>
     <string name="screen_cast_control_request_rejected">对方拒绝控制请求</string>
     <string name="screen_cast_control_request_title">允许对方查看并控制本机屏幕？</string>
@@ -382,6 +401,35 @@
     <string name="downloading">正在下载</string>
     <string name="already_up_to_date">已是最新版</string>
     <string name="update">更新</string>
+    <!-- 更新弹窗：把渠道、两端版本号、大小、说明、进度一次说清 -->
+    <string name="update_found_title">发现新版本</string>
+    <string name="update_found_title_github">发现新的开发版</string>
+    <string name="update_arrow">→</string>
+    <string name="update_meta_official">来自官方服务器 · %1$s</string>
+    <string name="update_meta_github">来自 GitHub 开发版 · %1$s</string>
+    <string name="update_size_unknown">大小未知</string>
+    <string name="update_later">稍后再说</string>
+    <string name="update_cancel_download">取消下载</string>
+    <string name="update_retry">重试</string>
+    <string name="update_open_page">打开发布页</string>
+    <string name="update_connecting">正在连接…</string>
+    <string name="update_progress_fmt">%1$s · %2$s / %3$s</string>
+    <string name="update_progress_unknown">已下载 %1$s</string>
+    <string name="update_warn_debug_signature">本机是调试版，与发布版签名不同，覆盖安装会被系统拒绝。请先卸载本机版本。</string>
+    <string name="update_download_failed">下载失败：%1$s</string>
+    <string name="update_cancelled">已取消下载</string>
+    <string name="update_no_browser">没有可用的浏览器</string>
+    <string name="update_err_network">连不上更新服务器，检查网络后再试</string>
+    <string name="update_err_rate_limited">GitHub 匿名接口被限流（每小时 60 次），稍后再试</string>
+    <string name="update_err_no_release">这个渠道还没有任何发布</string>
+    <string name="update_err_no_code">最新发布的安装包没标注版本号，无法判断新旧，请打开发布页自己看</string>
+    <string name="update_err_parse">更新服务器返回的内容看不懂</string>
+    <!-- 更新渠道 -->
+    <string name="update_channel_title">更新渠道</string>
+    <string name="update_channel_official">官方渠道</string>
+    <string name="update_channel_github">GitHub 开发版</string>
+    <string name="update_channel_desc">正式版从官方服务器检查；开发版从 GitHub 的发布列表检查，只认安装包文件名里的版本号</string>
+    <string name="update_channel_switched">已切换为%1$s</string>
     <string name="official_website">官网首页</string>
     <string name="new_web_client">新的网页客户端请求</string>
     <string name="new_web_client_detail">是否同意此客户端访问手机文件?</string>

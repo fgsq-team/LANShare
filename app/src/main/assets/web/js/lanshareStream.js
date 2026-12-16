@@ -671,6 +671,19 @@ function createStreamPlayer(cfg) {
         requestControl(!(controlRequested || controlEnabled));
     }
 
+    /**
+     * 这一笔输入该不该发出去。
+     * <p>对端是安卓（触摸模型）时，它还没开放控制也照发：那边把「收到触摸」当成弹出无障碍
+     * 授权引导的触发器，网页自己先拦掉，整条授权链就没有入口——摸半天没反应还看不到原因。
+     * 对端是电脑时不这么做：那边「开启控制」是一次真正的同意，绕过它只是白占带宽。</p>
+     */
+    function canSendTouch() {
+        if (!liveNow || !hasControl) {
+            return false;
+        }
+        return controlEnabled || !isCursorInput();
+    }
+
     function sendKey(key) {
         if (!controlEnabled) {
             return;
@@ -774,7 +787,7 @@ function createStreamPlayer(cfg) {
     }
 
     function onWheel(event) {
-        if (!controlEnabled || !liveNow || !hasControl) {
+        if (!canSendTouch()) {
             return;
         }
         var point = normalizePoint(event);
@@ -819,7 +832,7 @@ function createStreamPlayer(cfg) {
                     if (at >= 0) {
                         scrollQueue.splice(at, 1);
                     }
-                    if (!controlEnabled || !liveNow || !hasControl) {
+                    if (!canSendTouch()) {
                         return;
                     }
                     sendJson({ cmd: SCREEN_SCROLL, x: point[0], y: point[1], dx: dx / steps, dy: dy / steps });
@@ -916,7 +929,7 @@ function createStreamPlayer(cfg) {
     }
 
     function onPointerDown(event) {
-        if (!controlEnabled || !liveNow || !hasControl) {
+        if (!canSendTouch()) {
             return;
         }
         // 全屏按钮等 UI 控件嵌在舞台内，点它们不能被当成触摸注入手机
@@ -966,7 +979,7 @@ function createStreamPlayer(cfg) {
         if (!pointer) {
             return;
         }
-        if (pointer.ended || !controlEnabled) {
+        if (pointer.ended || !canSendTouch()) {
             return;
         }
         var point = normalizePoint(event);
@@ -1110,7 +1123,8 @@ function createStreamPlayer(cfg) {
             activeInput().onWheel(event);
         }, { passive: false });
         stage.addEventListener('contextmenu', function (event) {
-            if (controlEnabled) {
+            // 右键是「长按」那笔手势的入口，既然要发出去就不能让浏览器菜单先盖上来
+            if (canSendTouch()) {
                 event.preventDefault();
             }
         });

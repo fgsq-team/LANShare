@@ -6,6 +6,7 @@ import android.content.Context;
 import com.alibaba.fastjson.JSONObject;
 import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.constants.ScreenCastProtocol;
+import com.fgsqw.lanshare.input.RemoteKeyboard;
 import com.fgsqw.lanshare.pojo.Device;
 import com.fgsqw.lanshare.service.CustomDataInputStream;
 import com.fgsqw.lanshare.service.CustomDataOutputStream;
@@ -64,6 +65,8 @@ public final class ScreenCastSender {
     private final Socket socket;
     private final CustomDataInputStream in;
     private final CustomDataOutputStream out;
+    /** 握着这条会话的对端是谁（备注名 + IP），给"谁在控制本机"的明细用 */
+    private final String peerLabel;
 
     private volatile boolean running = true;
     private volatile boolean skipUntilKey;
@@ -172,11 +175,29 @@ public final class ScreenCastSender {
         this.socket = socket;
         this.in = in;
         this.out = out;
+        // 对端展示名在握手时就定下来：控制帧是 60~120Hz，"谁在控制本机"每次都重新拼
+        // 字符串纯属浪费，而且会话期间对面也不会变成另一台机器
+        this.peerLabel = TouchController.peerLabel(target == null ? null : target.getDevName(),
+                target == null ? null : peerIp(target, socket));
         try {
             socket.setTcpNoDelay(true);
             // 发送缓冲区开大一点：高码率下 write 不该被内核窗口卡住
             socket.setSendBufferSize(1024 * 1024);
         } catch (Exception ignored) {
+        }
+    }
+
+    /** 握手里的 IP 优先，缺了就退回这条连接的真实地址：明细不能只留个名字 */
+    private static String peerIp(Device target, Socket socket) {
+        String ip = target.getDevIP();
+        if (ip != null && ip.length() > 0) {
+            return ip;
+        }
+        try {
+            java.net.InetAddress addr = socket.getInetAddress();
+            return addr == null ? null : addr.getHostAddress();
+        } catch (Exception ignored) {
+            return null;
         }
     }
 
@@ -419,8 +440,27 @@ public final class ScreenCastSender {
         // 本机输入模型：安卓没有光标，观看端据此知道该走"手指=触摸"，不要给鼠标指针那一档。
         // 与网页状态帧（StreamManager.sendStatus 的 input 字段）同名同值。
         json.put("input", "touch");
+        // 键盘通道：输入法接管才谈得上组合键与方向键，只剩无障碍时只能改焦点输入框。
+        // 与网页状态帧的 kb 字段同名同值，观看端据此提示用户去切输入法。
+        json.put("kb", RemoteKeyboard.status(App.getInstance()));
         byte[] payload = json.toJSONString().getBytes(StandardCharsets.UTF_8);
         enqueue(new Frame(ScreenCastProtocol.TYPE_CONTROL_STATUS, payload, false));
+    }
+
+    /**
+     * 现在到底能不能注入，并把结果如实推回观看端。
+     *
+     * <p>收包线程在触摸帧上是 60~120Hz，这里绝不能有跨进程调用：{@code isControlActive}
+     * 是纯内存判断，{@code requestCastControl} 只在还没就绪时才会去查系统无障碍设置
+     * （内部自带节流和冷静期），就绪后直接短路。</p>
+     */
+    private boolean controlReady() {
+        TouchController tc = TouchController.get();
+        // 就绪时 requestCastControl 会在第一个分支里直接返回 true，顺带把"谁在摸"对齐到
+        // 这台设备（控制可能是网页端先开起来的），所以按键、文字这些没有触摸的帧也跟得上
+        boolean active = tc.requestCastControl(App.getInstance());
+        sendControlStatus(active);
+        return active;
     }
 
     private void readLoop() {
@@ -439,17 +479,9 @@ public final class ScreenCastSender {
                 }
                 readFully(in, controlPayload, length);
                 if (type == ScreenCastProtocol.TYPE_TOUCH && length > 0) {
-                    TouchController tc = TouchController.get();
-                    // 收包线程在触摸帧上是 60~120Hz，这里绝不能有跨进程调用：
-                    // isControlActive 是纯内存判断，requestCastControl 只在还没就绪时才会
-                    // 去查系统无障碍设置（内部自带节流和冷静期），就绪后直接短路。
-                    // 它同时返回"现在能不能注入"，状态帧就照这个如实回推。
-                    boolean active = tc.isControlActive()
-                            || tc.requestCastControl(App.getInstance());
-                    sendControlStatus(active);
-                    if (active) {
+                    if (controlReady()) {
                         try {
-                            tc.handleCastTouch(JSONObject.parseObject(
+                            TouchController.get().handleCastTouch(JSONObject.parseObject(
                                     new String(controlPayload, 0, length, StandardCharsets.UTF_8)));
                         } catch (Exception ignored) {
                         }
@@ -457,15 +489,28 @@ public final class ScreenCastSender {
                 } else if (type == ScreenCastProtocol.TYPE_KEY && length > 0) {
                     // 金刚键和触摸走同一个开关：没无障碍时按键同样该被挡掉，
                     // 并把真实状态推回对端，免得点了没反应还不知道为什么
-                    TouchController tc = TouchController.get();
-                    boolean active = tc.isControlActive()
-                            || tc.requestCastControl(App.getInstance());
-                    sendControlStatus(active);
-                    if (active) {
+                    if (controlReady()) {
                         try {
-                            tc.handleKey(JSONObject.parseObject(
+                            TouchController.get().handleKey(JSONObject.parseObject(
                                             new String(controlPayload, 0, length, StandardCharsets.UTF_8))
                                     .getString("key"));
+                        } catch (Exception ignored) {
+                        }
+                    }
+                } else if ((type == ScreenCastProtocol.TYPE_TEXT
+                        || type == ScreenCastProtocol.TYPE_KEY_EVENT) && length > 0) {
+                    // 键盘：字段与网页 20/21 号命令逐字相同，所以执行体直接复用 RemoteKeyboard
+                    // （输入法优先、无障碍节点兜底），这里只管开关和状态回推
+                    if (controlReady()) {
+                        try {
+                            JSONObject data = JSONObject.parseObject(
+                                    new String(controlPayload, 0, length, StandardCharsets.UTF_8));
+                            Context context = App.getInstance();
+                            if (type == ScreenCastProtocol.TYPE_TEXT) {
+                                RemoteKeyboard.sendText(context, data.getString("text"));
+                            } else {
+                                RemoteKeyboard.onKeyEvent(context, data);
+                            }
                         } catch (Exception ignored) {
                         }
                     }
@@ -568,6 +613,12 @@ public final class ScreenCastSender {
     public static Device currentTarget() {
         ScreenCastSender sender = current;
         return sender == null ? null : sender.target;
+    }
+
+    /** 当前投屏会话的对端展示名；没有会话返回 null */
+    public static String currentPeerLabel() {
+        ScreenCastSender sender = current;
+        return sender == null ? null : sender.peerLabel;
     }
 
     /** 一个待发送的协议帧 */

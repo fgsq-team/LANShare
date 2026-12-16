@@ -12,9 +12,6 @@
         android:title="@string/drawer_group_remote">
         <menu>
             <item
-                android:id="@+id/menu_screen_cast"
-                android:title="@string/screen_cast" />
-            <item
                 android:id="@+id/menu_cast_to_device"
                 android:title="@string/screen_cast_to_device" />
             <item

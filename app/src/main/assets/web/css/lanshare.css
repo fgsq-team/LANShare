@@ -1248,6 +1248,15 @@ html, body {
     cursor: crosshair;
 }
 
+/* 触摸模型（对面是手机）下画面就是操作区：哪怕对方还没开放控制，这一笔手势也要完整发过去
+   （手机那边靠它弹无障碍授权引导），所以浏览器的滚动和选中得先禁掉。
+   不带 crosshair：控制还没通，光标样式不能骗人说已经能操作了。 */
+body[data-input="touch"] .stream-stage.is-live {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
 .stream-key-bar {
     display: flex;
     justify-content: center;

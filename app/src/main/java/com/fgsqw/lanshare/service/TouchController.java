@@ -23,8 +23,10 @@ import com.alibaba.fastjson.JSONObject;
 import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.activity.ScreenControlActivity;
+import com.fgsqw.lanshare.pojo.Device;
 import com.fgsqw.lanshare.stream.ScreenCastSender;
 import com.fgsqw.lanshare.stream.StreamManager;
+import com.fgsqw.lanshare.utils.StringUtils;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -62,6 +64,19 @@ public final class TouchController {
     private volatile boolean controlEnabled;
     private volatile boolean pendingEnable;
     private volatile boolean listenerRegistered;
+    /**
+     * 此刻握着控制权的对端：是什么设备（电脑 / 移动设备 / 网页）、叫什么、什么时候开始的。
+     * <p>横幅和常驻通知只写"有其他设备正在控制本机"，用户真正想知道的是"是哪一台"，
+     * 所以点下去要能把这几样摊开。</p>
+     */
+    private volatile String controllerLabel;
+    private volatile int controllerMode = Device.UNKNOW;
+    private volatile long controlSinceAt;
+    /** 弹引导时先记下"是谁在摸"，用户在确认页点了允许才转成正式那份 */
+    private volatile String pendingLabel;
+    private volatile int pendingMode = Device.UNKNOW;
+    /** 最近一个打开投屏页的网页是谁，给按键这类没带对端信息的帧兜底 */
+    private volatile String webPeer;
     /** 软件内投屏反向控制的申请节流：一次手势会连发几十个 TOUCH 帧，不能反复弹确认页 */
     private volatile long lastCastRequestAt;
     private static final long CAST_REQUEST_INTERVAL_MS = 5_000L;
@@ -71,6 +86,14 @@ public final class TouchController {
      */
     private volatile long castRequestBlockUntil;
     private static final long CAST_REQUEST_BLOCK_MS = 30_000L;
+    /**
+     * 系统无障碍开关开着、服务却没绑上的起始时刻（0 表示当前已绑上或压根没开）。
+     * <p>进程刚重启时系统等几秒会自己重绑，这时催用户纯属打扰；但服务一旦被系统判成
+     * crashed（HyperOS 清理后台之后很常见），重绑永远不会来，只能回设置页把开关关了再开。
+     * 宽限期就是区分这两者的唯一依据。</p>
+     */
+    private volatile long a11yUnboundSince;
+    private static final long A11Y_REBIND_GRACE_MS = 8_000L;
     /** 用户在确认页点过"允许"：跨会话记住，避免每轮投屏都重新开一次无障碍 */
     private static final String PREF_CAST_CONTROL_GRANTED = "cast_control_granted";
     /** 用户主动停止过远程控制：优先于授权标记，直到再次点"允许" */
@@ -443,6 +466,24 @@ public final class TouchController {
     }
 
     /**
+     * 无障碍"名义开着、实际注不进去"是否已经持续超过宽限期。
+     * <p>每次触摸帧申请控制时顺带计时：绑上或系统开关关掉就归零，超期后调用方应当把用户
+     * 带回设置页，而不是继续静默丢帧。</p>
+     */
+    public boolean isA11yStalled(Context context) {
+        if (ScreenControlService.isConnected() || !isSystemAccessibilityEnabled(context)) {
+            a11yUnboundSince = 0L;
+            return false;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (a11yUnboundSince == 0L) {
+            a11yUnboundSince = now;
+            return false;
+        }
+        return now - a11yUnboundSince >= A11Y_REBIND_GRACE_MS;
+    }
+
+    /**
      * 是否已获得跨会话授权。用户在系统设置里手动打开 LANShare 无障碍服务本身就是
      * 一次明确授权（系统会弹风险提示），所以系统开关开着即视为已授权，装新版 / 进程
      * 重启后不必再点一次"允许"。用户主动停止过则以此标记为准。
@@ -469,42 +510,176 @@ public final class TouchController {
     private void endSession(Context context) {
         resetLiveGestures();
         controlEnabled = false;
+        clearController();
         StreamManager.getScreen().setControlEnabled(false);
         cancelNotification(context);
         ScreenCastSender.pushControlStatus();
     }
 
     private void enableNow(Context context) {
+        // 开启这一刻说清楚是对端谁：引导是先弹给用户的，只有用户点了允许才算数
+        if (!StringUtils.isEmpty(pendingLabel) || pendingMode != Device.UNKNOW) {
+            controllerLabel = pendingLabel;
+            controllerMode = pendingMode;
+            controlSinceAt = android.os.SystemClock.elapsedRealtime();
+            pendingLabel = null;
+            pendingMode = Device.UNKNOW;
+        } else if (controlSinceAt == 0L) {
+            controlSinceAt = android.os.SystemClock.elapsedRealtime();
+        }
         controlEnabled = true;
         StreamManager.getScreen().setControlEnabled(true);
         showNotification(context);
         ScreenCastSender.pushControlStatus();
     }
 
+    private void clearController() {
+        controllerLabel = null;
+        controllerMode = Device.UNKNOW;
+        controlSinceAt = 0L;
+    }
+
+    /** 投屏页这条连接是谁：IP 加上令牌备注名，按键这类没带对端信息的输入帧拿它兜底 */
+    public void webPeer(String peer) {
+        if (!StringUtils.isEmpty(peer)) {
+            webPeer = peer;
+        }
+    }
+
+    /** 软件内投屏发起方的展示名：会话还在就直接取握手时的设备，会话断了就没得写 */
+    private static String castPeerLabel() {
+        return ScreenCastSender.currentPeerLabel();
+    }
+
+    /** 对端展示名：有备注名就"备注名 (IP)"，只有 IP 就退回 IP，两者都没有返回 null */
+    public static String peerLabel(String name, String ip) {
+        if (StringUtils.isEmpty(name)) {
+            return StringUtils.isEmpty(ip) ? null : ip;
+        }
+        return StringUtils.isEmpty(ip) ? name : name + " (" + ip + ")";
+    }
+
+    /**
+     * 控制权开着、摸画面的却换了一台：明细得跟着改口。
+     * <p>常见于网页端先点了"开启控制"、PC 客户端随后直连进来投触摸。申请路径在那之前
+     * 会被"已经可控"短路，什么都不做的话用户从电脑操作却看到"网页端"，等于把这条信息
+     * 说反。触摸帧是 60~120Hz，所以先比对再改，同一台设备不会反复重置时长。</p>
+     */
+    private void retarget(String label, int mode) {
+        if (StringUtils.isEmpty(label) || mode == Device.UNKNOW) {
+            return;
+        }
+        if (mode == controllerMode && controllerLabel != null && controllerLabel.equals(label)) {
+            return;
+        }
+        controllerLabel = label;
+        controllerMode = mode;
+        controlSinceAt = android.os.SystemClock.elapsedRealtime();
+        Context context = App.getInstance();
+        if (context != null) {
+            showNotification(context);
+        }
+        android.util.Log.d("TouchController", "control retargeted mode=" + mode + " peer=" + label);
+    }
+
+    /**
+     * 对端是哪一类设备。用户要的是"电脑 / 手机 / 网页"，不是我们内部的通道号：
+     * 从 PC 客户端直连过来却写"网页端"，等于把这条信息说反了。
+     */
+    private static String channelLabel(Context context, int mode) {
+        switch (mode) {
+            case Device.WEB:
+                return context.getString(R.string.screen_control_detail_channel_web);
+            case Device.ANDROID:
+            case Device.IOS:
+            case Device.HARMONY_OS:
+                return context.getString(R.string.screen_control_detail_channel_mobile);
+            case Device.WINDOWS:
+            case Device.LINUX:
+            case Device.MAC_OS:
+                return context.getString(R.string.screen_control_detail_channel_pc);
+            default:
+                return context.getString(R.string.screen_control_detail_channel_other);
+        }
+    }
+
+    /**
+     * "是哪台设备在用本机"的明细，供常驻通知与主界面横幅点开后的详情弹窗展示。
+     * <p>横幅和通知都只有一行，用户点它想知道的却是通道、对端、状态、时长这四样，
+     * 所以在这里一次性拼好，两个入口共用同一份口径。</p>
+     * <p>记不全就现场补：无障碍重绑那条恢复路径是直接从 {@link #enableNow(Context)} 进来的，
+     * 手里没有引导时那份对端信息；只在看、还没开放控制时同样没有记录。这两种情况都拿
+     * 当前会话兜底，否则用户点开只会看到"未识别的对端设备"。</p>
+     *
+     * @return 既没在开放控制、也没有任何会话在看本机时返回 null，由调用方显示空态
+     */
+    public String controlDetail(Context context) {
+        if (context == null) {
+            return null;
+        }
+        long since = controlSinceAt;
+        int mode = controllerMode;
+        String label = controllerLabel;
+        Device target = ScreenCastSender.currentTarget();
+        if (target != null && (mode == Device.UNKNOW || StringUtils.isEmpty(label))) {
+            mode = target.getDevMode();
+            label = castPeerLabel();
+        }
+        boolean watching = StreamManager.getScreen().isCapturing()
+                || StreamManager.getCamera().isCapturing() || target != null;
+        if (mode == Device.UNKNOW && StringUtils.isEmpty(label) && watching) {
+            mode = Device.WEB;
+            label = webPeer;
+        }
+        if (since == 0L && !watching) {
+            return null;
+        }
+        String device = StringUtils.isEmpty(label)
+                ? context.getString(R.string.screen_control_detail_unknown) : label;
+        boolean controlling = isControlActive();
+        String state = context.getString(controlling
+                ? R.string.screen_control_detail_state_control
+                : R.string.screen_control_detail_state_watch);
+        String duration = android.text.format.DateUtils.formatElapsedTime(controlling
+                ? (android.os.SystemClock.elapsedRealtime() - since) / 1000L : 0L);
+        return context.getString(R.string.screen_control_detail_fmt,
+                channelLabel(context, mode), device, state, duration);
+    }
+
     /**
      * 网页请求开启控制：拉起确认页，由用户决定是否授权。
+     *
+     * @param peer 发起这条请求的网页是谁（备注名 + IP），授权成功后进"谁在控制本机"的明细
      */
-    public void requestEnable(Context context) {
+    public void requestEnable(Context context, String peer) {
         ensureListener();
         // 没在投屏就不接受控制，避免看不到画面却把手机操作暴露出去
         if (!StreamManager.getScreen().isCapturing()) {
             StreamManager.getScreen().setControlEnabled(false);
             return;
         }
-        if (controlEnabled || (pendingEnable && ScreenControlService.isConnected())) {
-            StreamManager.getScreen().setControlEnabled(controlEnabled);
+        if (isControlActive()) {
+            // 已经可控时来的人可能就是正在摸画面的那台，顺手把明细对上
+            retarget(peer, Device.WEB);
+        }
+        if (isControlActive() || (pendingEnable && !isA11yStalled(context))) {
+            // 报出去的是"此刻通不通"，不是"用户有没有授权过"
+            StreamManager.getScreen().setControlEnabled(isControlActive());
             return;
         }
         // 上次跳了无障碍设置但没真正开启，这次重新走确认流程
         pendingEnable = false;
+        pendingLabel = peer;
+        pendingMode = Device.WEB;
         Intent intent = new Intent(context, ScreenControlActivity.class);
+        intent.putExtra(ScreenControlActivity.EXTRA_A11Y_STALLED, isA11yStalled(context));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent);
     }
 
     /**
      * 软件内投屏的反向控制申请：接收端一开始触摸画面就调用。
-     * <p>网页端是用户在页面上主动点"开启控制"才走 {@link #requestEnable(Context)}；
+     * <p>网页端是用户在页面上主动点"开启控制"才走 {@link #requestEnable(Context, String)}；
      * 应用内观看页没有这个按钮，只能由第一个触摸帧触发。这里复用同一个确认页和
      * 无障碍设置流程，成功后 {@link #onAccessibilityConnected()} 会自动置位
      * {@code controlEnabled}，后续触摸就能被 {@link #handleCastTouch} 注入。</p>
@@ -516,44 +691,105 @@ public final class TouchController {
         if (context == null) {
             return false;
         }
-        if (controlEnabled || pendingEnable || isControlActive()) {
-            android.util.Log.d("TouchController", "cast control request skipped enabled="
-                    + controlEnabled + " pending=" + pendingEnable);
-            return isControlActive();
+        Device target = ScreenCastSender.currentTarget();
+        if (isControlActive()) {
+            pendingEnable = false;
+            // 控制可能是网页端先开起来的，现在摸画面的是这台投屏设备：明细要跟过去
+            retarget(castPeerLabel(), target == null ? Device.UNKNOW : target.getDevMode());
+            return true;
         }
-        // 系统里已经开启过一次且用户授权过：直接恢复，不再弹确认页、不再甩设置页。
-        // 服务尚未重绑时 handleCastTouch 会自然跳过几帧，onServiceConnected 到达即恢复。
-        if (castControlGranted() && isSystemAccessibilityEnabled(context)) {
+        // 系统开关开着但服务没绑上：宽限期内给系统重绑的时间，别催；超期还绑不上就是
+        // 服务被系统判成 crashed，等不来重绑，必须继续往下把用户带回设置页把开关重开一次。
+        boolean stalled = isA11yStalled(context);
+        if ((controlEnabled || pendingEnable) && !stalled) {
+            android.util.Log.d("TouchController", "cast control request waiting for rebind enabled="
+                    + controlEnabled + " pending=" + pendingEnable);
+            return false;
+        }
+        if (stalled) {
+            controlEnabled = false;
+            StreamManager.getScreen().setControlEnabled(false);
+        }
+        // 这一路没有网页那个"开启控制"按钮，摸画面的人只能从会话的 target 反查
+        pendingLabel = castPeerLabel();
+        pendingMode = target == null ? Device.UNKNOW : target.getDevMode();
+        // 系统里已经开启过一次、用户授权过、服务也确实绑上了：直接恢复，不再弹确认页、不再甩设置页。
+        if (castControlGranted() && ScreenControlService.isConnected()) {
             enableNow(context);
             android.util.Log.d("TouchController",
-                    "cast control auto resumed from system accessibility setting");
+                    "cast control auto resumed from bound accessibility service");
             return isControlActive();
         }
-        long now = android.os.SystemClock.elapsedRealtime();
-        // 刚拒绝或刚停止过：这段时间里对方再怎么摸也不弹，避免变成催确认
-        if (now < castRequestBlockUntil) {
-            return false;
-        }
-        if (now - lastCastRequestAt < CAST_REQUEST_INTERVAL_MS) {
-            android.util.Log.d("TouchController", "cast control request throttled");
-            return false;
-        }
-        lastCastRequestAt = now;
-        ensureListener();
         // 只有软件内投屏会话的 TOUCH 帧会走到这里，此时投屏必然在进行中。
         // 不再依赖 StreamManager.isCapturing()：那是网页端 fMP4 状态机，
         // 与直连会话不是一回事，某些时序下它还没置位会让申请被静默吞掉。
+        raiseControlGuide(context, true, stalled);
+        // 引导要么刚弹出来、要么被限流挡下，总之还没被授权，如实回推"暂不可控"
+        return false;
+    }
+
+    /**
+     * 网页端摸过来了，但本机注入不了：把"有人想操作"变成看得见的引导。
+     * <p>原来这里直接丢帧，只有页面上那个"开启控制"按钮点了才弹确认页——而绝大多数人
+     * 的第一反应是直接在画面上摸，摸不动又不知道为什么。触摸到达本身就是明确意图，
+     * 拿它当触发器，和软件内投屏那条路保持一致的行为。</p>
+     *
+     * @param peer 摸画面的那个网页是谁；为空时退回最近一个投屏页的连接
+     */
+    public void onWebInputWithoutControl(String peer) {
+        Context context = App.getInstance();
+        if (context == null || isControlActive()) {
+            return;
+        }
+        // 没在投屏就不接受控制：看不到画面却把操作交出去，比页面上点错一下严重得多
+        if (!StreamManager.getScreen().isCapturing()) {
+            return;
+        }
+        boolean stalled = isA11yStalled(context);
+        // 已经在设置页走一趟了（用户点了允许、只等服务绑上）：别再来一层确认页
+        if (pendingEnable && !stalled) {
+            return;
+        }
+        if (stalled) {
+            controlEnabled = false;
+            StreamManager.getScreen().setControlEnabled(false);
+        }
+        String who = StringUtils.isEmpty(peer) ? webPeer : peer;
+        if (!StringUtils.isEmpty(who)) {
+            pendingLabel = who;
+            pendingMode = Device.WEB;
+        }
+        raiseControlGuide(context, false, stalled);
+    }
+
+    /**
+     * 弹出授权引导：前台直接起确认页，后台改走高优先级通知。
+     * <p>输入帧是 60~120Hz，两条路共用这一份限流：CAST_REQUEST_INTERVAL_MS 内最多一次，
+     * 用户刚拒绝过则整段冷静期里都不再打扰，免得变成催确认。</p>
+     *
+     * @param castControl 申请是否来自软件内投屏（另一台设备），决定确认页文案
+     * @param stalled 系统无障碍开关还开着、服务却已被判死，文案要改成"重新开关一次"
+     */
+    private void raiseControlGuide(Context context, boolean castControl, boolean stalled) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now < castRequestBlockUntil || now - lastCastRequestAt < CAST_REQUEST_INTERVAL_MS) {
+            android.util.Log.d("TouchController", "control guide throttled");
+            return;
+        }
+        lastCastRequestAt = now;
+        ensureListener();
         Intent intent = new Intent(context, ScreenControlActivity.class);
-        intent.putExtra(ScreenControlActivity.EXTRA_CAST_CONTROL, true);
+        intent.putExtra(ScreenControlActivity.EXTRA_CAST_CONTROL, castControl);
+        intent.putExtra(ScreenControlActivity.EXTRA_A11Y_STALLED, stalled);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         // 应用在前台时直接弹确认页，零额外步骤
         if (App.isForeground()) {
             try {
                 context.startActivity(intent);
-                android.util.Log.d("TouchController", "cast control request raised");
-                return false;   // 确认页刚弹出来，还没被授权，如实回推"暂不可控"
+                android.util.Log.d("TouchController", "control guide raised cast=" + castControl);
+                return;
             } catch (Exception e) {
-                android.util.Log.w("TouchController", "cast control request failed: " + e);
+                android.util.Log.w("TouchController", "control guide failed: " + e);
             }
         }
         // 发送端很可能在刷视频/看别的应用（本机不在前台）：Android 10+ 会直接吞掉
@@ -562,10 +798,10 @@ public final class TouchController {
         showCastRequestNotification(context, intent);
         try {
             context.startActivity(intent);
-            android.util.Log.d("TouchController", "cast control request retried after notification");
+            android.util.Log.d("TouchController",
+                    "control guide retried after notification cast=" + castControl);
         } catch (Exception ignored) {
         }
-        return false;
     }
 
     private void showCastRequestNotification(Context context, Intent intent) {
@@ -648,9 +884,9 @@ public final class TouchController {
         setCastControlGranted(true);
         if (!ScreenControlService.isConnected()) {
             pendingEnable = true;
-            if (!isSystemAccessibilityEnabled(context)) {
-                // 只有系统里确实没开，才需要去设置页；否则只是进程重启后服务还没重绑，
-                // 等 onServiceConnected() 自动完成，不要把用户反复甩到系统设置
+            // 系统里没开要去开；开着但服务已被判死（宽限期内等不来重绑）也得去设置页
+            // 关一次再开，光在应用里等是等不回来的。只有刚重启那几秒才是真的"等重绑就行"。
+            if (!isSystemAccessibilityEnabled(context) || isA11yStalled(context)) {
                 Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 context.startActivity(intent);
@@ -692,6 +928,7 @@ public final class TouchController {
         Context context = App.getInstance();
         if (controlEnabled && context != null) {
             controlEnabled = false;
+            clearController();
             StreamManager.getScreen().setControlEnabled(false);
             cancelNotification(context);
         }
@@ -705,11 +942,20 @@ public final class TouchController {
     /**
      * 解析网页触摸。新协议用 phase 字段区分 begin/move/end，单指拖动可实时续接；
      * 不带 phase 的是老的一次性完整手势，多指捏合仍走这条。
+     *
+     * @param peer 发这笔触摸的网页是谁，没开放控制时用它拼授权引导和"谁在控制"明细
      */
-    public void handleTouch(JSONObject data) {
-        if (!controlEnabled || data == null) {
+    public void handleTouch(JSONObject data, String peer) {
+        if (data == null) {
             return;
         }
+        // 判"此刻通不通"而不是"开关开没开"：服务被系统判死时开关仍是 true，
+        // 那种情况下也要把用户带回设置页，而不是把触摸悄悄吃掉
+        if (!isControlActive()) {
+            onWebInputWithoutControl(peer);
+            return;
+        }
+        retarget(peer, Device.WEB);
         String phase = data.getString("phase");
         if (phase == null || phase.isEmpty()) {
             handleLegacyTouch(data);
@@ -755,11 +1001,17 @@ public final class TouchController {
      * </p>
      *
      * @param data 含归一化的 x/y 与 dx/dy（dy 已由网页按视口高度折算过）
+     * @param peer 滚这笔的网页是谁，和触摸共用同一份"谁在控制"信息
      */
-    public void handleScroll(JSONObject data) {
-        if (!controlEnabled || data == null) {
+    public void handleScroll(JSONObject data, String peer) {
+        if (data == null) {
             return;
         }
+        if (!isControlActive()) {
+            onWebInputWithoutControl(peer);
+            return;
+        }
+        retarget(peer, Device.WEB);
         float nx = clamp((float) data.getDoubleValue("x"));
         float ny = clamp((float) data.getDoubleValue("y"));
         // dx/dy 是有符号的位移，不能套 clamp()：向下滚是负的，夹到 0 就等于整条手势被丢掉
@@ -1474,7 +1726,10 @@ public final class TouchController {
      * 系统按键：返回 / 主页 / 最近任务。
      */
     public void handleKey(String key) {
-        if (!controlEnabled) {
+        if (!isControlActive()) {
+            // 金刚键摸不动的理由和触摸是同一个，别只让触摸那条路有提示。
+            // 按键帧没带对端信息，交给 onWebInputWithoutControl 里那份"最近的投屏页"兜底
+            onWebInputWithoutControl(null);
             return;
         }
         ScreenControlService service = ScreenControlService.getInstance();
@@ -1518,20 +1773,30 @@ public final class TouchController {
         }
         Intent stop = new Intent(context, ScreenControlActivity.class);
         stop.setAction(ScreenControlActivity.ACTION_STOP);
+        // 点通知正文看"是谁在控制"，"停止"这个动作留在按钮上，避免一点就掐断
+        Intent detail = new Intent(context, ScreenControlActivity.class);
+        detail.setAction(ScreenControlActivity.ACTION_DETAIL);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        PendingIntent pendingIntent = PendingIntent.getActivity(context, NOTIFICATION_ID, stop, flags);
+        PendingIntent stopIntent = PendingIntent.getActivity(context, NOTIFICATION_ID, stop, flags);
+        PendingIntent detailIntent =
+                PendingIntent.getActivity(context, NOTIFICATION_ID + 1, detail, flags);
+        String body = App.getResString(R.string.screen_control_notification);
+        if (!StringUtils.isEmpty(controllerLabel)) {
+            body = context.getString(R.string.screen_control_notification_fmt, controllerLabel);
+        }
         Notification notification = new NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(App.getResString(R.string.screen_control_active))
-                .setContentText(App.getResString(R.string.screen_control_notification))
+                .setContentText(body)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setContentIntent(pendingIntent)
+                .setContentIntent(detailIntent)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel,
-                        App.getResString(R.string.stream_stop), pendingIntent)
+                        App.getResString(R.string.stream_stop), stopIntent)
                 .build();
         manager.notify(NOTIFICATION_ID, notification);
     }

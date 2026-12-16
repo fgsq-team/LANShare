@@ -44,11 +44,15 @@ public final class ScreenCastProtocol {
      */
     public static final int TYPE_KEY_FRAME_REQUEST = 7;
     /**
-     * 反向控制可用状态（发送端 → 接收端）：UTF-8 JSON {@code {"enabled":true/false,"input":"touch"/"cursor"}}。
+     * 反向控制可用状态（发送端 → 接收端）：UTF-8 JSON
+     * {@code {"enabled":true/false,"input":"touch"/"cursor","kb":"ime"/"node"/"none"}}。
      * <p>发送端没开无障碍服务时，接收端触摸会石沉大海。会话建立和每次触摸时把状态
      * 推给对端，接收端据此提示"已向对方发送无障碍开启申请"，并驱动发送端拉起申请流程。
      * {@code input} 是本机的指针输入模型（与网页 {@code /initConfig} 同名同值，缺省按
-     * {@code touch} 处理）：手机据此判断对面是不是电脑，决定悬浮菜单里给不给"鼠标指针"那一档。</p>
+     * {@code touch} 处理）：手机据此判断对面是不是电脑，决定悬浮菜单里给不给"鼠标指针"那一档。
+     * {@code kb} 是远程键盘当前走哪条通道（与网页状态命令 {@code StreamManager} 的 {@code kb}
+     * 同名同值）：{@code ime} 表示本机已把 LANShare 选为输入法、按键功能完整，{@code node} 只能
+     * 改焦点输入框的文本，{@code none} 表示打字进不去。老版本不发这个字段，观看端缺字段时按可用处理。</p>
      */
     public static final int TYPE_CONTROL_STATUS = 8;
     /**
@@ -71,6 +75,22 @@ public final class ScreenCastProtocol {
      * 不并进 TOUCH 是因为滚轮和"手指在屏上滑"是两件事：前者不该留下触摸轨迹。</p>
      */
     public static final int TYPE_SCROLL = 11;
+    /**
+     * 文本回传（观看端 → 被控端）：UTF-8 JSON {@code {"text":"一段文本"}}。
+     * <p>整段直接送进本机当前输入框，不经过键码，所以中文、假名、emoji、粘贴出来的长文本
+     * 都走这一条。字段与网页 {@code WSCmd.SCREEN_TEXT}（20 号）逐字相同，执行体同为
+     * {@code RemoteKeyboard.sendText}（输入法优先、无障碍节点兜底）。</p>
+     */
+    public static final int TYPE_TEXT = 12;
+    /**
+     * 按键回传（观看端 → 被控端）：UTF-8 JSON
+     * {@code {"type":"down","code":"ArrowUp","key":"","mods":1}}。
+     * <p>用于不产生字符的键（回车、退格、方向键、翻页）和带 Ctrl/Alt/Win 的组合键。
+     * {@code code} 是网页 {@code KeyboardEvent.code} 那套键位名，{@code mods} 是
+     * 1=Ctrl、2=Alt、4=Shift、8=Win 的掩码，字段与网页 21 号 {@code SCREEN_KEY_EVENT} 同一套，
+     * 解析同为 {@code RemoteKeyboard.onKeyEvent}（只认 down，重复由观看端按键连发驱动）。</p>
+     */
+    public static final int TYPE_KEY_EVENT = 13;
 
     private ScreenCastProtocol() {
     }

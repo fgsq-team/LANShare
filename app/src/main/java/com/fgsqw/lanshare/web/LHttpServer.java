@@ -147,6 +147,23 @@ public class LHttpServer {
     }
 
     /**
+     * 投屏页这条连接来自哪台设备：按 IP 反查令牌里的备注名。
+     * <p>/screen 的握手不带 token（页面直连就推流），所以只能按 IP 查；查不到就只剩 IP，
+     * 但也够用户在"是谁在控制本机"里认出自己那台机器了。</p>
+     */
+    private String webScreenPeer(String ip) {
+        String name = null;
+        try {
+            Token t = tokenDBUtil.queryCustonIp(ip);
+            if (t != null) {
+                name = t.getName();
+            }
+        } catch (Throwable ignored) {
+        }
+        return TouchController.peerLabel(name, ip);
+    }
+
+    /**
      * 单条 /wss 连接的发送队列
      * <p>
      * 一连接一线程，帧按入队顺序整帧写出；写失败即认为对端已断开。
@@ -999,6 +1016,9 @@ public class LHttpServer {
             request.getSocket().setSoTimeout(WS_READ_TIMEOUT);
             StreamManager streamManager = StreamManager.getScreen();
             StreamManager.Client client = streamManager.addClient(webSocketServer);
+            // 这一页是谁开起来的，触摸转成授权引导、通知展开成"谁在控制本机"时都要用
+            String peer = webScreenPeer(request.getClientIP());
+            TouchController.get().webPeer(peer);
             try {
                 while (!webSocketServer.isClosed()) {
                     String text = webSocketServer.readString();
@@ -1015,15 +1035,15 @@ public class LHttpServer {
                         streamManager.requestAudio(lanService,
                                 jsonObject.getBooleanValue("on"));
                     } else if (cmd == WSCmd.SCREEN_CONTROL_ENABLE) {
-                        TouchController.get().requestEnable(lanService);
+                        TouchController.get().requestEnable(lanService, peer);
                     } else if (cmd == WSCmd.SCREEN_CONTROL_DISABLE) {
                         TouchController.get().disable(lanService);
                     } else if (cmd == WSCmd.SCREEN_TOUCH) {
-                        TouchController.get().handleTouch(jsonObject);
+                        TouchController.get().handleTouch(jsonObject, peer);
                     } else if (cmd == WSCmd.SCREEN_KEY) {
                         TouchController.get().handleKey(jsonObject.getString("key"));
                     } else if (cmd == WSCmd.SCREEN_SCROLL) {
-                        TouchController.get().handleScroll(jsonObject);
+                        TouchController.get().handleScroll(jsonObject, peer);
                     } else if (cmd == WSCmd.SCREEN_TEXT) {
                         if (TouchController.get().isControlEnabled()) {
                             RemoteKeyboard.sendText(lanService, jsonObject.getString("text"));

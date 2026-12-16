@@ -400,6 +400,12 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
 
         streamAlertBar = bind(R.id.stream_alert_bar);
         streamAlertText = bind(R.id.stream_alert_text);
+        // 点横幅本身看"是哪台在用本机"；右侧那颗仍然只管停止，两个动作不抢同一个手势
+        streamAlertBar.setOnClickListener(v -> {
+            Intent detail = new Intent(this, ScreenControlActivity.class);
+            detail.setAction(ScreenControlActivity.ACTION_DETAIL);
+            startActivity(detail);
+        });
         bind(R.id.stream_alert_stop).setOnClickListener(v -> stopAllStreams());
         StreamManager.getScreen().addListener(streamListener);
         StreamManager.getCamera().addListener(streamListener);
@@ -484,7 +490,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
      */
     private void setDrawerIcons() {
         Menu menu = mainNavDrawer.getMenu();
-        setDrawerIcon(menu, R.id.menu_screen_cast, R.drawable.ic_drawer_cast);
         setDrawerIcon(menu, R.id.menu_cast_to_device, R.drawable.ic_drawer_phone);
         setDrawerIcon(menu, R.id.menu_drawing, R.drawable.ic_drawer_draw);
         setDrawerIcon(menu, R.id.menu_sort_file_type, R.drawable.ic_drawer_sort);
@@ -1414,12 +1419,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 break;
             case R.id.menu_drawing:
                 startActivity(new Intent(this, DrawingActivity.class));
-                break;
-            case R.id.menu_screen_cast:
-                // 上一次会话还在保活窗口内就直接复用授权，免掉一次系统录屏确认
-                if (!com.fgsqw.lanshare.service.ScreenCaptureService.resume(this, false)) {
-                    ScreenCaptureActivity.start(this);
-                }
                 break;
             case R.id.menu_cast_to_device:
                 selectCastTarget();

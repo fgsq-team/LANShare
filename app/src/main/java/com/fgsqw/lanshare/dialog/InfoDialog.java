@@ -178,8 +178,9 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
             infoTips.setText(title);
         }
 
-        // 默认按钮文字
-        if (StringUtils.isEmpty(rightButtonText)) {
+        // 默认按钮文字。右按钮只在没设过时兜底：显式传空串是"只要一个按钮"的意图，
+        // 兜底成"确定"会在上面盖一个没有动作的假按钮
+        if (rightButtonText == null) {
             rightButtonText = getContext().getString(R.string.confirm);
         }
         if (StringUtils.isEmpty(leftButtonText)) {
@@ -239,6 +240,10 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
         } else {
             infoTextLeft.setText(leftButtonText);
             infoLayoutLeft.setOnClickListener(this);
+        }
+        // 显式传空串表示"只要一个按钮"：不能沿用上面那个兜底，否则会变成"确定"这种假动作
+        if (rightButtonText != null && StringUtils.isEmpty(rightButtonText)) {
+            infoLayoutRight.setVisibility(View.GONE);
         }
 
         infoLayoutRight.setOnClickListener(this);
