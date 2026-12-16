@@ -9,12 +9,22 @@
     android:orientation="vertical"
     android:visibility="gone">
 
-    <androidx.cardview.widget.CardView
+    <!-- 搜索命中的条目按分类归组，这条标题只在搜索态显示，见 SettingActivity.filterGroup() -->
+    <TextView
+        android:id="@+id/setting_group_header"
+        style="@style/Widget.App.SectionTitle"
+        android:layout_marginTop="18dp"
+        android:text="@string/setting_cat_cast"
+        android:visibility="gone" />
+
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         app:cardBackgroundColor="?attr/colorSurface"
         app:cardCornerRadius="16dp"
-        app:cardElevation="0dp">
+        app:cardElevation="0dp"
+        app:strokeColor="?attr/dividerColor"
+        app:strokeWidth="1dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -161,6 +171,6 @@
 
         </LinearLayout>
 
-    </androidx.cardview.widget.CardView>
+    </com.google.android.material.card.MaterialCardView>
 
 </LinearLayout>

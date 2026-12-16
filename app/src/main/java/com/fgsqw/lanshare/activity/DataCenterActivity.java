@@ -103,7 +103,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
     private boolean isMenuVisible = false;
     // 发送
     private LinearLayout bottomSend;
-    private ImageView imgSend;
     // 底部导航
     private LinearLayout bottomLayout;
     private LinearLayout bottomBottomMenu;
@@ -384,7 +383,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         webSwitch = bind(R.id.main_web_switch);
 
         bottomSend = bind(R.id.bottom_send);
-        imgSend = bind(R.id.img_send);
 
         bottomFiles = bind(R.id.bottom_files);
         imgFiles = bind(R.id.img_files);
@@ -489,8 +487,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         setDrawerIcon(menu, R.id.menu_screen_cast, R.drawable.ic_drawer_cast);
         setDrawerIcon(menu, R.id.menu_cast_to_device, R.drawable.ic_drawer_phone);
         setDrawerIcon(menu, R.id.menu_drawing, R.drawable.ic_drawer_draw);
-        setDrawerIcon(menu, R.id.menu_web_manager, R.drawable.ic_drawer_web);
-        setDrawerIcon(menu, R.id.menu_file_sync, R.drawable.ic_drawer_share);
         setDrawerIcon(menu, R.id.menu_sort_file_type, R.drawable.ic_drawer_sort);
         setDrawerIcon(menu, R.id.menu_search_file_types, R.drawable.ic_drawer_search);
         setDrawerIcon(menu, R.id.menu_update_apps, R.drawable.ic_drawer_download);
@@ -766,7 +762,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 ImageView qrCode = view.findViewById(R.id.qr_code);
                 CheckBox qrIpv6 = view.findViewById(R.id.qr_ipv6);
                 TextView tvIpAddress = view.findViewById(R.id.qr_tv_ip_address);
-                LinearLayout qrLayout = view.findViewById(R.id.qr_layout);
                 String ipAddress = mainIp.getText().toString();
                 tvIpAddress.setText(ipAddress);
 
@@ -774,6 +769,10 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 qrCode.setImageBitmap(qrcode);
                 InfoDialog alertDialog = new InfoDialog(this);
                 alertDialog.setCustomView(view);
+                View closeBtn = view.findViewById(R.id.qr_close_button);
+                // 共用版面里的关闭按钮只在弹窗这边亮出来，整页那个 Activity 保持隐藏
+                closeBtn.setVisibility(View.VISIBLE);
+                closeBtn.setOnClickListener(click -> alertDialog.dismiss());
                 alertDialog.show();
                 qrCode.setOnLongClickListener(this);
                 qrIpv6.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -838,8 +837,8 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
             return;
         }
         int checked = fragmentChat.getCheckedCount();
-        bottomDeleteCount.setText("已选 " + checked + " 项");
-        bottomDeleteSelectAll.setText(fragmentChat.isAllSelected() ? "取消全选" : "全选");
+        bottomDeleteCount.setText(getString(R.string.select_multi_count, checked));
+        bottomDeleteSelectAll.setText(fragmentChat.isAllSelected() ? getString(R.string.unselect_all) : getString(R.string.select_all));
         bottomDeleteMessageImage.setEnabled(checked > 0);
     }
 
@@ -869,7 +868,7 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
             Map<String, Device> onLineDevices = LANService.getInstance().getOnLineDevices();
             if (onLineDevices.size() == 1) {
                 Device device = onLineDevices.values().iterator().next();
-                T.s("已默认发送数据到：" + device.getDevName());
+                T.s(R.string.default_send_to, device.getDevName());
                 applyResendFileId(fileSource, device, originalToUser, wasSuccess);
                 LANService.getInstance().fileSend(LANService.getInstance().getDeviceManager().getDevice(device), device, new LinkedList<>(Collections.singletonList(fileSource)));
                 return;
@@ -921,7 +920,7 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
             int size = onLineDevices.size();
             if (size == 1) {
                 Device device = onLineDevices.values().iterator().next();
-                T.s("已默认发送数据到：" + device.getDevName());
+                T.s(R.string.default_send_to, device.getDevName());
                 LANService.getInstance().fileSend(LANService.getInstance().getDeviceManager().getDevice(device), device, new LinkedList<>(fileSelects));
                 fragmentFiles.clearSelect();
                 fileSelects.clear();
@@ -1308,16 +1307,16 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                                 "[true, true, true, true]"), boolean[].class
                 );
         final String[] cities = {
-                "应用",
-                "媒体",
-                "音频",
-                "文件"
+                getString(R.string.application),
+                getString(R.string.media),
+                getString(R.string.audio),
+                getString(R.string.file)
         };
         InfoDialog dialog = new InfoDialog(DataCenterActivity.this);
-        dialog.setTitle("搜索文件分类");
+        dialog.setTitle(R.string.search_file_category);
         dialog.setMultiChoiceItems(cities, Config.SEARCH_FLAG);
-        dialog.setRightButtonText("确定");
-        dialog.setLeftButtonText("取消");
+        dialog.setRightButtonText(getString(R.string.confirm));
+        dialog.setLeftButtonText(getString(R.string.cancel));
         dialog.setOnMultiChoiceListener(new InfoDialog.OnMultiChoiceListener() {
             @Override
             public void onConfirm(boolean[] checkedItems) {
@@ -1336,19 +1335,19 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
      */
     private void setShowSortFileMenu() {
         final String[] cities = {
-                "文件名排序",
-                "文件大小排序",
-                "时间排序",
-                "文件名排序-倒序",
-                "文件大小排序-倒序",
-                "时间排序-倒序",
+                getString(R.string.sort_name),
+                getString(R.string.sort_size),
+                getString(R.string.sort_time),
+                getString(R.string.sort_name_desc),
+                getString(R.string.sort_size_desc),
+                getString(R.string.sort_time_desc),
         };
         int fileSortMethod = prefUtil.getInt(PreConfig.FILE_SORT_METHOD, 0);
         InfoDialog dialog = new InfoDialog(DataCenterActivity.this);
-        dialog.setTitle("选择排序方式");
+        dialog.setTitle(R.string.sort_mode_title);
         dialog.setSingleChoiceItems(cities, fileSortMethod);
-        dialog.setRightButtonText("确定");
-        dialog.setLeftButtonText("取消");
+        dialog.setRightButtonText(getString(R.string.confirm));
+        dialog.setLeftButtonText(getString(R.string.cancel));
         dialog.setOnSingleChoiceListener(new InfoDialog.OnSingleChoiceListener() {
             @Override
             public void onConfirm(int selectedPosition) {
@@ -1412,12 +1411,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 break;
             case R.id.menu_exit:
                 confirmExit();
-                break;
-            case R.id.menu_web_manager:
-                startActivity(new Intent(this, WebClientManagerActivity.class));
-                break;
-            case R.id.menu_file_sync:
-                startActivity(new Intent(this, FileSyncManagerActivity.class));
                 break;
             case R.id.menu_drawing:
                 startActivity(new Intent(this, DrawingActivity.class));

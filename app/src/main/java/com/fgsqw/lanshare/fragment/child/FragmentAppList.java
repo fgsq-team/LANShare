@@ -119,6 +119,7 @@ public class FragmentAppList extends BaseFragment implements AppAdapter.OnItemCl
         appAdapter = new AppAdapter(this);
         appRecy.setLayoutManager(new MLayoutManager(getActivity(), 4));
         appRecy.setAdapter(appAdapter);
+        appAdapter.bindEmptyView(appRecy, view.findViewById(R.id.app_empty_layout));
         appAdapter.setOnItemClickListener(this);
         appSwipe.setOnRefreshListener(() -> loading(true));
     }

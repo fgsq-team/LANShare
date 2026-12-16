@@ -29,8 +29,8 @@
                 android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp">
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
 
                 <ImageView
                     android:id="@+id/draw_back"
@@ -38,20 +38,24 @@
                     android:layout_height="28dp"
                     android:background="?android:attr/selectableItemBackground"
                     android:clickable="true"
+                    android:contentDescription="@string/cd_back"
                     android:focusable="true"
                     android:padding="2dp"
                     app:srcCompat="@drawable/ic_arrow_back"
                     app:tint="?attr/iconColor" />
 
+                <!-- 标题规格和 page_toolbar 对齐：20sp、左边距 16dp -->
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="start"
-                    android:layout_marginStart="10dp"
+                    android:layout_marginStart="16dp"
+                    android:ellipsize="end"
+                    android:singleLine="true"
                     android:text="@string/drawing"
                     android:textColor="?attr/toolbarTextColor"
-                    android:textSize="18sp"
+                    android:textSize="20sp"
                     android:textStyle="bold" />
 
                 <com.google.android.material.button.MaterialButton

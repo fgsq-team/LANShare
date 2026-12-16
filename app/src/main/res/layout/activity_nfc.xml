@@ -14,6 +14,6 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="将图片通过NFC传输"
+        android:text="@string/nfc_send_image_desc"
         android:layout_marginTop="16dp"/>
 </LinearLayout>

@@ -8,6 +8,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import android.view.View;
 
@@ -26,6 +31,7 @@ import com.fgsqw.lanshare.service.discovery.DiscoveryMode;
 import com.fgsqw.lanshare.toast.T;
 import com.fgsqw.lanshare.utils.AESUtils;
 import com.fgsqw.lanshare.utils.CastAuth;
+import com.fgsqw.lanshare.utils.LanguageUtils;
 import com.fgsqw.lanshare.utils.LLog;
 import com.fgsqw.lanshare.utils.PermissionsUtils;
 import com.fgsqw.lanshare.utils.PrefUtil;
@@ -34,6 +40,7 @@ import com.fgsqw.lanshare.web.LHttpServer;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class SettingActivity extends BaseActivity implements View.OnClickListener, CompoundButton.OnCheckedChangeListener,
         SeekBar.OnSeekBarChangeListener {
@@ -66,10 +73,13 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     LinearLayout setting_save_files_path;
     LinearLayout setting_default_select_only_one_device;
     LinearLayout setting_theme; // 添加主题设置项
+    LinearLayout setting_language; // 语言设置项
     LinearLayout setting_discovery_mode; // 设备搜索模式
     LinearLayout setting_cast_keep_alive; // 被控方录屏授权保活时长
     LinearLayout setting_cast_trust; // 免确认投屏的设备白名单
     LinearLayout setting_remote_keyboard; // 远程键盘（输入法）通道
+    LinearLayout setting_web_client_manager; // 网页客户端管理（从侧边栏挪进来）
+    LinearLayout setting_media_client_manager; // 媒体共享管理（从侧边栏挪进来）
 
     Switch setting_not_recv_dialog_switch;
     Switch setting_open_media_switch;
@@ -100,6 +110,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     TextView tv_udp_port;
     TextView setting_activity_top_margin_num;
     TextView tv_theme; // 添加主题显示文本
+    TextView tv_language; // 语言显示文本
     TextView tv_discovery_mode; // 设备搜索模式显示文本
     TextView tv_cast_keep_alive;
     TextView tv_cast_trust;
@@ -111,6 +122,14 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     View setting_category_list;
     final List<View> settingGroups = new ArrayList<>();
     View currentGroup;
+
+    // ====== 设置搜索 ======
+    View settingSearchArea;
+    EditText settingSearchInput;
+    View settingSearchClear;
+    TextView settingSearchStatus;
+    View settingSearchEmpty;
+    boolean searching;
 
     PrefUtil prefUtil;
     boolean portUpdate = false;
@@ -126,7 +145,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     }
 
     public void initView() {
-        setting_exit_img = bind(R.id.setting_exit_img);
+        setting_exit_img = bind(R.id.page_toolbar_back);
         setting_dev_name = bind(R.id.setting_dev_name);
         setting_save_path = bind(R.id.setting_save_path);
         setting_message_key = bind(R.id.setting_message_key);
@@ -153,10 +172,13 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_media_sync = bind(R.id.setting_media_sync);
         setting_default_select_only_one_device = bind(R.id.setting_default_select_only_one_device);
         setting_theme = bind(R.id.setting_theme); // 绑定主题设置项
+        setting_language = bind(R.id.setting_language);
         setting_discovery_mode = bind(R.id.setting_discovery_mode);
         setting_cast_keep_alive = bind(R.id.setting_cast_keep_alive);
         setting_cast_trust = bind(R.id.setting_cast_trust);
         setting_remote_keyboard = bind(R.id.setting_remote_keyboard);
+        setting_web_client_manager = bind(R.id.setting_web_client_manager);
+        setting_media_client_manager = bind(R.id.setting_media_client_manager);
 
         setting_not_recv_dialog_switch = bind(R.id.setting_not_recv_dialog_switch);
         setting_open_media_switch = bind(R.id.setting_open_media_switch);
@@ -186,6 +208,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         tv_tcp_port = bind(R.id.tv_tcp_port);
         tv_udp_port = bind(R.id.tv_udp_port);
         tv_theme = bind(R.id.tv_theme); // 绑定主题显示文本
+        tv_language = bind(R.id.tv_language);
         tv_discovery_mode = bind(R.id.tv_discovery_mode);
         tv_cast_keep_alive = bind(R.id.tv_cast_keep_alive);
         tv_cast_trust = bind(R.id.tv_cast_trust);
@@ -219,10 +242,13 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_media_sync.setOnClickListener(this);
         setting_default_select_only_one_device.setOnClickListener(this);
         setting_theme.setOnClickListener(this); // 设置主题项点击监听
+        setting_language.setOnClickListener(this);
         setting_discovery_mode.setOnClickListener(this);
         setting_cast_keep_alive.setOnClickListener(this);
         setting_cast_trust.setOnClickListener(this);
         setting_remote_keyboard.setOnClickListener(this);
+        setting_web_client_manager.setOnClickListener(this);
+        setting_media_client_manager.setOnClickListener(this);
 
         setting_not_recv_dialog_switch.setOnCheckedChangeListener(this);
         setting_open_media_switch.setOnCheckedChangeListener(this);
@@ -250,12 +276,13 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     }
 
     /**
-     * 一级分类：首页只展示 6 个分类，点进去才展开对应的条目。
+     * 一级分类：首页只展示 7 个分类，点进去才展开对应的条目。
      * 条目本身仍然在同一个 Activity 里（各分类布局用 include 挂进来），
      * 所以 bind() 和原有的监听器注册逻辑都不用动。
+     * 33 个条目光靠翻分类不好找，所以顺带把搜索框接上，见 initSearch()。
      */
     private void initCategories() {
-        setting_title = bind(R.id.setting_title);
+        setting_title = bind(R.id.page_toolbar_title);
         setting_scroll = bind(R.id.setting_scroll);
         setting_category_list = bind(R.id.setting_category_list);
         settingGroups.add(bind(R.id.setting_group_general));
@@ -264,13 +291,219 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         settingGroups.add(bind(R.id.setting_group_media));
         settingGroups.add(bind(R.id.setting_group_file));
         settingGroups.add(bind(R.id.setting_group_broadcast));
+        settingGroups.add(bind(R.id.setting_group_share));
         bind(R.id.setting_cat_general).setOnClickListener(this);
         bind(R.id.setting_cat_network).setOnClickListener(this);
         bind(R.id.setting_cat_cast).setOnClickListener(this);
         bind(R.id.setting_cat_media).setOnClickListener(this);
         bind(R.id.setting_cat_file).setOnClickListener(this);
         bind(R.id.setting_cat_broadcast).setOnClickListener(this);
+        bind(R.id.setting_cat_share).setOnClickListener(this);
+        initSearch();
         showCategoryList();
+    }
+
+    private void initSearch() {
+        settingSearchArea = bind(R.id.setting_search_area);
+        settingSearchInput = bind(R.id.setting_search_input);
+        settingSearchClear = bind(R.id.setting_search_clear);
+        settingSearchStatus = bind(R.id.setting_search_status);
+        settingSearchEmpty = bind(R.id.setting_search_empty);
+        settingSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                applySearch(s == null ? "" : s.toString());
+            }
+        });
+        settingSearchInput.setOnEditorActionListener((tv, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                hideKeyboard();
+                return true;
+            }
+            return false;
+        });
+        settingSearchClear.setOnClickListener(v -> {
+            settingSearchInput.setText("");
+            settingSearchInput.requestFocus();
+        });
+    }
+
+    /**
+     * 即时过滤：把 7 个分组里的条目按关键词命中数收拢，整组无命中就藏掉整组。
+     * 关键词按空格分词，全部命中才算命中（"投屏 声音" 能找到"投屏声音"这类条目）。
+     */
+    private void applySearch(String raw) {
+        String query = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (query.isEmpty()) {
+            exitSearch();
+            return;
+        }
+        boolean entered = !searching;
+        searching = true;
+        settingSearchArea.setVisibility(View.VISIBLE);
+        setting_category_list.setVisibility(View.GONE);
+        settingSearchClear.setVisibility(View.VISIBLE);
+        int hits = 0;
+        for (View group : settingGroups) {
+            int count = filterGroup(group, query);
+            hits += count;
+            group.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
+            View header = group.findViewById(R.id.setting_group_header);
+            if (header != null) {
+                header.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
+            }
+        }
+        settingSearchStatus.setVisibility(hits > 0 ? View.VISIBLE : View.GONE);
+        settingSearchStatus.setText(getString(R.string.setting_search_results, hits));
+        settingSearchEmpty.setVisibility(hits > 0 ? View.GONE : View.VISIBLE);
+        if (entered) {
+            setting_scroll.scrollTo(0, 0);
+        }
+    }
+
+    /** 命中数：条目（含标题、说明和当前值）匹配则留下，分隔线只在两侧都留条目时才显示 */
+    private int filterGroup(View group, String query) {
+        LinearLayout host = rowHost(group);
+        if (host == null) {
+            return 0;
+        }
+        String[] words = query.split("\\s+");
+        int count = host.getChildCount();
+        boolean[] keep = new boolean[count];
+        int hits = 0;
+        for (int i = 0; i < count; i++) {
+            View child = host.getChildAt(i);
+            if (child.getId() == View.NO_ID || !(child instanceof ViewGroup)) {
+                continue;
+            }
+            String text = rowText(child).toLowerCase(Locale.ROOT);
+            boolean matched = true;
+            for (String word : words) {
+                if (!text.contains(word)) {
+                    matched = false;
+                    break;
+                }
+            }
+            keep[i] = matched;
+            child.setVisibility(matched ? View.VISIBLE : View.GONE);
+            if (matched) {
+                hits++;
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            View child = host.getChildAt(i);
+            if (child instanceof ViewGroup || child.getId() != View.NO_ID) {
+                continue;
+            }
+            boolean left = i > 0 && keep[i - 1];
+            boolean right = i + 1 < count && keep[i + 1];
+            child.setVisibility(left && right ? View.VISIBLE : View.GONE);
+        }
+        return hits;
+    }
+
+    /** 退出搜索态：恢复所有条目和分隔线，回到分类首页或原先打开的那个分类 */
+    private void exitSearch() {
+        if (!searching) {
+            settingSearchClear.setVisibility(View.GONE);
+            return;
+        }
+        searching = false;
+        for (View group : settingGroups) {
+            restoreGroup(group);
+            View header = group.findViewById(R.id.setting_group_header);
+            if (header != null) {
+                header.setVisibility(View.GONE);
+            }
+            group.setVisibility(View.GONE);
+        }
+        settingSearchStatus.setVisibility(View.GONE);
+        settingSearchEmpty.setVisibility(View.GONE);
+        settingSearchClear.setVisibility(View.GONE);
+        if (currentGroup != null) {
+            currentGroup.setVisibility(View.VISIBLE);
+            setting_category_list.setVisibility(View.GONE);
+        } else {
+            showCategoryList();
+        }
+    }
+
+    private void restoreGroup(View group) {
+        LinearLayout host = rowHost(group);
+        if (host == null) {
+            return;
+        }
+        for (int i = 0; i < host.getChildCount(); i++) {
+            host.getChildAt(i).setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** 分组根节点 → 卡片 → 装条目的那个 LinearLayout */
+    private LinearLayout rowHost(View group) {
+        if (!(group instanceof ViewGroup)) {
+            return null;
+        }
+        ViewGroup root = (ViewGroup) group;
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            if (child instanceof ViewGroup && ((ViewGroup) child).getChildCount() > 0
+                    && ((ViewGroup) child).getChildAt(0) instanceof LinearLayout) {
+                return (LinearLayout) ((ViewGroup) child).getChildAt(0);
+            }
+        }
+        return null;
+    }
+
+    private StringBuilder textBuffer;
+
+    private String rowText(View row) {
+        if (textBuffer == null) {
+            textBuffer = new StringBuilder(128);
+        }
+        textBuffer.setLength(0);
+        appendText(row, textBuffer);
+        return textBuffer.toString();
+    }
+
+    private void appendText(View view, StringBuilder out) {
+        if (view instanceof TextView) {
+            CharSequence text = ((TextView) view).getText();
+            if (text != null && text.length() > 0) {
+                out.append(text).append(' ');
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                appendText(group.getChildAt(i), out);
+            }
+        }
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(settingSearchInput.getWindowToken(), 0);
+        }
+    }
+
+    private void clearSearch() {
+        if (settingSearchInput != null && settingSearchInput.getText().length() > 0) {
+            // 清空会触发 afterTextChanged → exitSearch()，这里不用重复收尾
+            settingSearchInput.setText("");
+            return;
+        }
+        if (searching) {
+            exitSearch();
+        }
     }
 
     private void openGroup(int groupId, int titleRes) {
@@ -278,6 +511,8 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         if (group == null) {
             return;
         }
+        clearSearch();
+        hideSearchArea();
         currentGroup = group;
         setting_category_list.setVisibility(View.GONE);
         for (View item : settingGroups) {
@@ -289,12 +524,24 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
 
     private void showCategoryList() {
         currentGroup = null;
+        if (settingSearchArea != null) {
+            settingSearchArea.setVisibility(View.VISIBLE);
+        }
         setting_category_list.setVisibility(View.VISIBLE);
         for (View item : settingGroups) {
             item.setVisibility(View.GONE);
         }
         setting_title.setText(getString(R.string.setting));
         setting_scroll.scrollTo(0, 0);
+    }
+
+    private void hideSearchArea() {
+        if (settingSearchArea != null) {
+            settingSearchArea.setVisibility(View.GONE);
+        }
+        if (settingSearchInput != null) {
+            hideKeyboard();
+        }
     }
 
     @SuppressLint("SetTextI18n")
@@ -309,6 +556,8 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         } catch (Exception e) {
             LLog.error("error:", e);
         }
+        // 语言项显示当前生效的选择
+        tv_language.setText(LanguageUtils.labelOf(this, prefUtil.getInt(PreConfig.LANGUAGE, LanguageUtils.MODE_SYSTEM)));
         // 设置当前主题显示文本
         int themeMode = prefUtil.getInt(PreConfig.THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         switch (themeMode) {
@@ -379,7 +628,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     @Override
     public void onClick(View v) {
         switch (v.getId()) {
-            case R.id.setting_exit_img: {
+            case R.id.page_toolbar_back: {
                 // 已经在某个分类里时先回分类首页；退出时走 onBackPressed 把 portUpdate 带回调用方
                 onBackPressed();
                 break;
@@ -408,8 +657,16 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                 openGroup(R.id.setting_group_broadcast, R.string.setting_cat_broadcast);
                 break;
             }
+            case R.id.setting_cat_share: {
+                openGroup(R.id.setting_group_share, R.string.setting_cat_share);
+                break;
+            }
             case R.id.setting_theme: {
                 showThemeSelectDialog();
+                break;
+            }
+            case R.id.setting_language: {
+                showLanguageSelectDialog();
                 break;
             }
             case R.id.setting_discovery_mode: {
@@ -618,6 +875,14 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                 setting_default_select_only_one_device_switch.setChecked(!setting_default_select_only_one_device_switch.isChecked());
                 break;
             }
+            case R.id.setting_web_client_manager: {
+                startActivity(new Intent(this, WebClientManagerActivity.class));
+                break;
+            }
+            case R.id.setting_media_client_manager: {
+                startActivity(new Intent(this, FileSyncManagerActivity.class));
+                break;
+            }
 
         }
     }
@@ -753,6 +1018,11 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     @Override
 //调用onBackPressed()方法，点击返回键返回数据给上一个Activity
     public void onBackPressed() {
+        // 搜索态下返回键先收起搜索，不退出页面
+        if (searching) {
+            clearSearch();
+            return;
+        }
         // 已经进入某个分类时，先退回一级分类列表，此时还不能结束 Activity
         if (currentGroup != null) {
             showCategoryList();
@@ -963,6 +1233,40 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                 tv_theme.setText(themes[which]);
                 recreate(); // 重建 Activity 以立即应用主题
             }
+            @Override
+            public void onCancel() {
+            }
+        });
+        dialog.show();
+    }
+
+    /**
+    * 语言选择：选项名一律用各自的原文（简体中文 / English），
+    * 否则切错语言之后用户可能连当前选中的是哪一项都看不出来。
+    */
+    private void showLanguageSelectDialog() {
+        String[] labels = LanguageUtils.optionLabels(this);
+        int selected = prefUtil.getInt(PreConfig.LANGUAGE, LanguageUtils.MODE_SYSTEM);
+        InfoDialog dialog = new InfoDialog(this);
+        dialog.setTitle(R.string.setting_language);
+        dialog.setSingleChoiceItems(labels, selected);
+        dialog.setLeftButtonText(getString(R.string.cancel));
+        dialog.setOnSingleChoiceListener(new InfoDialog.OnSingleChoiceListener() {
+            @Override
+            public void onConfirm(int which) {
+                if (which == prefUtil.getInt(PreConfig.LANGUAGE, LanguageUtils.MODE_SYSTEM)) {
+                    return;
+                }
+                tv_language.setText(LanguageUtils.labelOf(SettingActivity.this, which));
+                if (LanguageUtils.setMode(SettingActivity.this, which)) {
+                    // 安卓 13+ 交给系统，界面由系统重建，这里不用再自己 recreate
+                    return;
+                }
+                // 13 以下没有系统接管，得手动补刷一次全局配置，服务里的文案才跟着换
+                LanguageUtils.refreshApplicationResources(App.getInstance());
+                recreate();
+            }
+
             @Override
             public void onCancel() {
             }

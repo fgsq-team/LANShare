@@ -44,7 +44,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:textColor="@android:color/white"
+                android:textColor="?attr/buttonTextColor"
                 android:textSize="14sp"
                 android:textStyle="bold"
                 tools:text="网页端正在查看相机画面" />
@@ -64,7 +64,7 @@
                 android:paddingRight="12dp"
                 android:text="@string/stream_stop"
                 android:textAllCaps="false"
-                android:textColor="@android:color/white"
+                android:textColor="?attr/buttonTextColor"
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -96,7 +96,7 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
-                    <include layout="@layout/mian_bottom" />
+                    <include layout="@layout/nav_bottom" />
 
                 </LinearLayout>
 
@@ -119,7 +119,7 @@
                         android:paddingLeft="20dp"
                         android:paddingTop="14dp"
                         android:paddingBottom="4dp"
-                        android:text="已选 0 项"
+                        tools:text="已选 0 项"
                         android:textColor="?attr/toolbarTextColor"
                         android:textSize="18sp"
                         android:textStyle="bold" />
@@ -141,7 +141,7 @@
                             android:layout_height="wrap_content"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="取消"
+                            android:text="@string/cancel"
                             android:textAllCaps="false"
                             android:textColor="?android:attr/textColorSecondary"
                             android:textSize="15sp" />
@@ -158,7 +158,7 @@
                             android:layout_height="wrap_content"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="全选"
+                            android:text="@string/select_all"
                             android:textAllCaps="false"
                             android:textColor="?attr/colorPrimary"
                             android:textSize="15sp" />
@@ -182,16 +182,16 @@
                             android:paddingBottom="9dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:text="删除"
+                            android:text="@string/delete"
                             android:textAllCaps="false"
-                            android:textColor="@android:color/white"
+                            android:textColor="?attr/buttonTextColor"
                             android:textSize="14sp"
                             app:backgroundTint="?attr/errorTextColor"
                             app:cornerRadius="10dp"
                             app:iconGravity="textStart"
                             app:iconPadding="4dp"
                             app:iconSize="18dp"
-                            app:iconTint="@android:color/white" />
+                            app:iconTint="?attr/buttonTextColor" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>

@@ -4,6 +4,8 @@ package com.fgsqw.lanshare.config;
 public class PreConfig {
     // 主题模式
     public static final String THEME_MODE = "theme_mode";
+    // 语言模式，见 LanguageUtils
+    public static final String LANGUAGE = "language_mode";
     // 文件储存路径
     public static String FILE_PATH = "filePath";
     // 用户名

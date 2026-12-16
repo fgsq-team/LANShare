@@ -32,7 +32,7 @@ public class CopFileTask extends AsyncTask<Integer, Integer, String> {
         progressDialog.setCancelable(false);
         progressDialog.setCanceledOnTouchOutside(false);
 
-        progressDialog.setButton("隐藏", (p1, p2) -> {
+        progressDialog.setButton(context.getString(R.string.hide), (p1, p2) -> {
             progressDialog.cancel();
         });
         progressDialog.setTitle(context.getString(R.string.is_backing_up));

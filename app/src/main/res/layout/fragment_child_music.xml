@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="fill_parent"
-    android:layout_height="fill_parent"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:orientation="vertical"
     android:paddingLeft="10dp"
     android:paddingRight="10dp">
@@ -29,8 +29,8 @@
 
             <ImageButton
                 android:id="@+id/music_previous"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_marginStart="20dp"
                 android:layout_marginLeft="20dp"
                 android:layout_marginEnd="12dp"
@@ -39,26 +39,28 @@
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:scaleType="fitCenter"
+                android:contentDescription="@string/cd_prev_track"
                 app:srcCompat="@drawable/previous"
                 app:tint="?attr/iconColor" />
 
             <ImageButton
                 android:id="@+id/music_play"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_marginStart="12dp"
                 android:layout_marginEnd="12dp"
                 android:background="?android:attr/selectableItemBackground"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:scaleType="fitCenter"
+                android:contentDescription="@string/cd_play"
                 app:srcCompat="@drawable/play"
                 app:tint="?attr/iconColor" />
 
             <ImageButton
                 android:id="@+id/music_next"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:layout_marginStart="12dp"
                 android:layout_marginLeft="12dp"
                 android:layout_marginEnd="20dp"
@@ -67,6 +69,7 @@
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:scaleType="fitCenter"
+                android:contentDescription="@string/cd_next_track"
                 app:srcCompat="@drawable/next"
                 app:tint="?attr/iconColor" />
 
@@ -112,7 +115,8 @@
 
     </LinearLayout>
 
-    <LinearLayout
+    <!-- SwipeRefreshLayout 只摆放它的第一个子 View，占位必须和它平级，放在这层 FrameLayout 里 -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
@@ -126,9 +130,24 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:scrollbarSize="5dp"
-                android:scrollbarThumbVertical="?attr/android:textColorSecondary"
+                android:scrollbarThumbVertical="?android:attr/textColorSecondary"
                 android:scrollbars="vertical" />
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
-    </LinearLayout>
+
+        <!-- 音乐库为空时的占位，盖在列表区域中间 -->
+        <LinearLayout
+            android:id="@+id/music_empty_layout"
+            style="@style/Widget.App.EmptyState">
+
+            <ImageView
+                style="@style/Widget.App.EmptyStateIcon"
+                app:srcCompat="@drawable/ic_empty_music"
+                app:tint="?attr/textTertiaryColor" />
+
+            <TextView
+                style="@style/Widget.App.EmptyStateText"
+                android:text="@string/empty_no_music" />
+        </LinearLayout>
+    </FrameLayout>
 </LinearLayout>
 

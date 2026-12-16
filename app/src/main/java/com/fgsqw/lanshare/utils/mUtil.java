@@ -115,9 +115,9 @@ public class mUtil {
                     + "&model=" + Build.MODEL;
             s += HttpClientUtils.uploadFiles(url, new File[]{errorLog, infoLog});
             if (!StringUtils.isEmpty(s) && s.contains("ok")) {
-                T.s("上传成功");
+                T.s(R.string.upload_success);
             } else {
-                T.s("上传失败");
+                T.s(R.string.upload_failed);
             }
         });
     }

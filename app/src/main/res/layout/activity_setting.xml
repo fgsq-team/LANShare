@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 设置页：原来 31 个条目全挤在一个长滚动列表里，现在改成一级分类——首页只留 6 张分类卡片，
+<!-- 设置页：原来 31 个条目全挤在一个长滚动列表里，现在改成一级分类——首页只留 7 张分类卡片，
      每个分类的条目拆到 setting_group_*.xml，用 include 挂进来。条目 id 全部保持原样，
-     SettingActivity 的 bind() 和监听器不用改；分组显隐和标题由 openGroup/showCategoryList 控制。 -->
+     SettingActivity 的 bind() 和监听器不用改；分组显隐和标题由 openGroup/showCategoryList 控制。
+     卡片条目太多不好找，所以在顶栏下面加了一条搜索框，由 applySearch() 直接过滤各分组里的条目。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -11,46 +12,109 @@
     android:orientation="vertical">
 
     <!-- Toolbar -->
-    <androidx.appcompat.widget.Toolbar
+    <!-- 顶栏与其余二级页共用一份 page_toolbar，标题在 Activity 里按 page_toolbar_title 设置 -->
+    <include
+        android:id="@+id/page_toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="?attr/toolbarBackground"
-        android:elevation="0dp">
+        layout="@layout/page_toolbar" />
+
+    <!-- 设置搜索：一级分类页顶部常驻，进某个分类详情时由 SettingActivity 藏起来。
+         输入即时过滤下面 7 个分组的条目（标题+说明+当前值一起匹配），命中项按分组显示，
+         未命中的条目和多余分隔线在 filterGroup() 里藏掉，分组标题用各分组内的 setting_group_header。 -->
+    <LinearLayout
+        android:id="@+id/setting_search_area"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:paddingTop="12dp">
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:cardBackgroundColor="?attr/colorSurfaceVariant"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="0dp"
+            app:strokeColor="?attr/dividerColor"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="14dp"
+                android:paddingRight="6dp">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    app:srcCompat="@drawable/ic_drawer_search"
+                    app:tint="?attr/textTertiaryColor" />
+
+                <EditText
+                    android:id="@+id/setting_search_input"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:hint="@string/setting_search_hint"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:minHeight="46dp"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textColorHint="?attr/textTertiaryColor"
+                    android:textSize="15sp" />
+
+                <ImageView
+                    android:id="@+id/setting_search_clear"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:contentDescription="@string/setting_search_clear"
+                    android:focusable="true"
+                    android:padding="8dp"
+                    android:visibility="gone"
+                    app:srcCompat="@drawable/ic_close"
+                    app:tint="?attr/textTertiaryColor" />
+
+            </LinearLayout>
+
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            android:id="@+id/setting_search_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginTop="10dp"
+            android:textColor="?attr/textTertiaryColor"
+            android:textSize="13sp"
+            android:visibility="gone" />
 
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
+            android:id="@+id/setting_search_empty"
+            style="@style/Widget.App.EmptyState"
+            android:layout_marginTop="48dp">
 
             <ImageView
-                android:id="@+id/setting_exit_img"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:background="?android:attr/selectableItemBackground"
-                android:clickable="true"
-                android:focusable="true"
-                android:padding="2dp"
-                app:srcCompat="@drawable/ic_arrow_back"
-                app:tint="?attr/iconColor" />
+                style="@style/Widget.App.EmptyStateIcon"
+                app:srcCompat="@drawable/ic_empty_search"
+                app:tint="?attr/textTertiaryColor" />
 
             <TextView
-                android:id="@+id/setting_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:ellipsize="end"
-                android:singleLine="true"
-                android:text="@string/setting"
-                android:textColor="?attr/toolbarTextColor"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+                style="@style/Widget.App.EmptyStateText"
+                android:text="@string/setting_search_no_result" />
 
         </LinearLayout>
 
-    </androidx.appcompat.widget.Toolbar>
+    </LinearLayout>
 
     <ScrollView
         android:id="@+id/setting_scroll"
@@ -71,12 +135,14 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <androidx.cardview.widget.CardView
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     app:cardBackgroundColor="?attr/colorSurface"
                     app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp">
+                    app:cardElevation="0dp"
+                    app:strokeColor="?attr/dividerColor"
+                    app:strokeWidth="1dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -287,9 +353,43 @@
 
                         </LinearLayout>
 
+                        <View style="@style/Widget.App.ListDivider" />
+
+                        <!-- 共享管理 -->
+                        <LinearLayout
+                            android:id="@+id/setting_cat_share"
+                            style="@style/Widget.App.ListRow">
+
+                            <FrameLayout style="@style/Widget.App.ListRowIcon">
+
+                                <ImageView
+                                    style="@style/Widget.App.ListRowGlyph"
+                                    app:srcCompat="@drawable/ic_cat_share"
+                                    app:tint="?attr/colorPrimary" />
+                            </FrameLayout>
+
+                            <LinearLayout style="@style/Widget.App.ListRowText">
+
+                                <TextView
+                                    style="@style/Widget.App.ListRowTitle"
+                                    android:text="@string/setting_cat_share" />
+
+                                <TextView
+                                    style="@style/Widget.App.ListRowDesc"
+                                    android:text="@string/setting_cat_share_desc" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                app:srcCompat="@drawable/ic_next"
+                                app:tint="?attr/textTertiaryColor" />
+
+                        </LinearLayout>
+
                     </LinearLayout>
 
-                </androidx.cardview.widget.CardView>
+                </com.google.android.material.card.MaterialCardView>
 
             </LinearLayout>
 
@@ -323,6 +423,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 layout="@layout/setting_group_broadcast" />
+
+            <include
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                layout="@layout/setting_group_share" />
 
         </LinearLayout>
 

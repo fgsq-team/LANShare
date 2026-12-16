@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatDelegate;
 
 import com.fgsqw.lanshare.config.Config;
 import com.fgsqw.lanshare.config.PreConfig;
+import com.fgsqw.lanshare.utils.LanguageUtils;
 import com.fgsqw.lanshare.utils.LLog;
 import com.fgsqw.lanshare.utils.PrefUtil;
 import com.fgsqw.lanshare.utils.mUtil;
@@ -45,6 +46,14 @@ public class App extends Application {
         return app.getString(resid);
     }
 
+    /** 带占位符的文案，给拿不到 Context 的静态调用点用 */
+    public static String getResString(int resid, Object... args) {
+        if (app == null) {
+            return "";
+        }
+        return app.getString(resid, args);
+    }
+
     /**
      * 屏幕真实物理像素尺寸（包含状态栏/导航栏区域）。
      *
@@ -74,8 +83,17 @@ public class App extends Application {
     }
 
     @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        // 启动阶段就把语言写进全局配置，服务、通知这些拿 app 上下文的文案才跟界面一致
+        LanguageUtils.applyToApplication(this);
+    }
+
+    @Override
     public void onCreate() {
         super.onCreate();
+        // 13+ 的应用语言归系统记，这里把应用内选的语言补设回去（刚升级、或在系统设置里被改过都能自愈）
+        LanguageUtils.syncApplicationLocales(this);
         if (mUtil.isDebug(this)) {
             Config.SAVE_LOG_PATH = "/sdcard/logs";
             Config.SAVE_LOG = true;

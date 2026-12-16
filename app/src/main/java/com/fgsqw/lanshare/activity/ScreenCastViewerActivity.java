@@ -32,6 +32,7 @@ import android.widget.TextView;
 
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import com.fgsqw.lanshare.utils.LanguageUtils;
 import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.pojo.Device;
@@ -60,6 +61,13 @@ import java.net.Socket;
  * @version 3.0
  */
 public class ScreenCastViewerActivity extends Activity {
+
+    // 不走 BaseActivity，语言得自己接：见 LanguageUtils
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(LanguageUtils.wrap(newBase));
+    }
+
 
     private static final String EXTRA_NAME = "cast_device_name";
     private static final String EXTRA_AUDIO = "cast_audio";

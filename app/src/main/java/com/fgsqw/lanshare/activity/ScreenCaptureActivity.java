@@ -9,6 +9,7 @@ import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
 
+import com.fgsqw.lanshare.utils.LanguageUtils;
 import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.stream.StreamManager;
@@ -23,6 +24,13 @@ import com.fgsqw.lanshare.toast.T;
  * @version 1.0
  */
 public class ScreenCaptureActivity extends Activity {
+
+    // 不走 BaseActivity，语言得自己接：见 LanguageUtils
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(LanguageUtils.wrap(newBase));
+    }
+
 
     private static final int REQUEST_CODE = 0x5C7E;
     private static final int REQUEST_AUDIO_PERMISSION = 0x5C7D;

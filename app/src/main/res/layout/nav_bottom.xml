@@ -30,6 +30,7 @@
             android:layout_width="26dp"
             android:layout_height="26dp"
             app:srcCompat="@drawable/ic_record"
+            android:contentDescription="@string/cd_tab_record"
             app:tint="?attr/bottomTextColor"
             tools:ignore="UseAppTint" />
 
@@ -64,6 +65,7 @@
             android:layout_width="26dp"
             android:layout_height="26dp"
             app:srcCompat="@drawable/ic_send"
+            android:contentDescription="@string/cd_tab_send"
             app:tint="?attr/colorAccent"
             tools:ignore="UseAppTint" />
 
@@ -98,6 +100,7 @@
             android:layout_width="26dp"
             android:layout_height="26dp"
             app:srcCompat="@drawable/ic_file"
+            android:contentDescription="@string/cd_tab_files"
             app:tint="?attr/bottomTextColor"
             tools:ignore="UseAppTint" />
 

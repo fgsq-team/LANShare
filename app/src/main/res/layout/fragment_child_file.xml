@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -23,19 +24,25 @@
             android:id="@+id/file_view_select_storage_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/select_storage_space" />
+            android:text="@string/select_storage_space"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/file_view_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="" />
+            android:ellipsize="start"
+            android:singleLine="true"
+            android:textColor="?android:attr/textColorSecondary"
+            android:textSize="13sp" />
 
 
     </LinearLayout>
 
 
-    <LinearLayout
+    <!-- SwipeRefreshLayout 只摆放它的第一个子 View，占位必须和它平级，放在这层 FrameLayout 里 -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
@@ -49,10 +56,25 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:scrollbarSize="5dp"
-                android:scrollbarThumbVertical="?attr/android:textColorSecondary"
+                android:scrollbarThumbVertical="?android:attr/textColorSecondary"
                 android:scrollbars="vertical" />
 
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
-    </LinearLayout>
+        <!-- 空态：目录里没有可发送的内容时盖在列表区域中间 -->
+        <LinearLayout
+            android:id="@+id/file_empty_layout"
+            style="@style/Widget.App.EmptyState">
+
+            <ImageView
+                style="@style/Widget.App.EmptyStateIcon"
+                app:srcCompat="@drawable/ic_empty_folder"
+                app:tint="?attr/textTertiaryColor" />
+
+            <TextView
+                style="@style/Widget.App.EmptyStateText"
+                android:text="@string/empty_no_files" />
+        </LinearLayout>
+
+    </FrameLayout>
 </LinearLayout>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="200dp"
     android:layout_height="200dp"
     android:gravity="center_horizontal"
@@ -19,6 +20,21 @@
             android:id="@+id/storage_dialog_recy"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
+
+        <!-- 没读到可访问的存储卷时的占位（未授权所有文件访问会出现） -->
+        <LinearLayout
+            android:id="@+id/storage_empty_layout"
+            style="@style/Widget.App.EmptyState">
+
+            <ImageView
+                style="@style/Widget.App.EmptyStateIcon"
+                app:srcCompat="@drawable/ic_empty_storage"
+                app:tint="?attr/textTertiaryColor" />
+
+            <TextView
+                style="@style/Widget.App.EmptyStateText"
+                android:text="@string/empty_no_storage" />
+        </LinearLayout>
     </LinearLayout>
 
 

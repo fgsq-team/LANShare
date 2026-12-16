@@ -52,13 +52,13 @@ public class RewardDialog extends BaseDialog {
     private void initListeners() {
         // 微信二维码长按事件
         ivWechatQr.setOnLongClickListener(v -> {
-            saveDrawableToGallery(R.drawable.wx, "wechat_reward_qr.png", "微信");
+            saveDrawableToGallery(R.drawable.wx, "wechat_reward_qr.png", getContext().getString(R.string.wechat));
             return true;
         });
 
         // 支付宝二维码长按事件
         ivAlipayQr.setOnLongClickListener(v -> {
-            saveDrawableToGallery(R.drawable.alipay, "alipay_reward_qr.png", "支付宝");
+            saveDrawableToGallery(R.drawable.alipay, "alipay_reward_qr.png", getContext().getString(R.string.alipay));
             return true;
         });
 
@@ -84,9 +84,9 @@ public class RewardDialog extends BaseDialog {
             String savedPath = saveBitmapToGallery(bitmap, fileName);
 
             if (savedPath != null) {
-                T.ss(payType + "二维码已保存至: " + savedPath);
+                T.ss(getContext().getString(R.string.qr_saved_to, payType, savedPath));
             } else {
-                T.s("保存失败，请重试");
+                T.s(R.string.save_failed_retry);
             }
         } catch (Exception e) {
             e.printStackTrace();

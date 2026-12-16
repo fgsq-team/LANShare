@@ -1,4 +1,5 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical">
@@ -55,18 +56,34 @@
         </LinearLayout>
     </LinearLayout>
 
-    <LinearLayout
+    <!-- 结果列表和空态叠在同一块区域，避免占位视图挤掉列表高度 -->
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:paddingLeft="10dp"
         android:paddingRight="10dp">
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/search_recy"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-           />
-    </LinearLayout>
+            android:layout_height="match_parent" />
+
+        <LinearLayout
+            android:id="@+id/search_empty_layout"
+            style="@style/Widget.App.EmptyState">
+
+            <ImageView
+                style="@style/Widget.App.EmptyStateIcon"
+                app:srcCompat="@drawable/ic_empty_search"
+                app:tint="?attr/textTertiaryColor" />
+
+            <TextView
+                style="@style/Widget.App.EmptyStateText"
+                android:text="@string/empty_no_search" />
+        </LinearLayout>
+
+    </FrameLayout>
 
 
 </LinearLayout>

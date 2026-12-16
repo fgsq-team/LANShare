@@ -26,6 +26,7 @@
                 android:id="@+id/dev_select_img"
                 android:layout_width="50dp"
                 android:layout_height="50dp"
+                android:contentDescription="@string/cd_device_type"
                 android:src="@drawable/ic_phone"/>
 
     </LinearLayout>
@@ -46,6 +47,9 @@
                 android:id="@+id/dev_select_name"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxWidth="160dp"
+                android:ellipsize="end"
+                android:singleLine="true"
                 android:text="@string/name"
                 android:textSize="13sp"/>
 
@@ -78,7 +82,8 @@
                 android:id="@+id/dev_select_battery"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                app:srcCompat="@drawable/ic_battery2"/>
+                app:srcCompat="@drawable/ic_battery2"
+                android:contentDescription="@string/cd_battery"/>
 
         <TextView
                 android:clickable="false"
@@ -87,7 +92,7 @@
                 android:layout_width="30dp"
                 android:layout_height="wrap_content"
                 android:text="100%"
-                android:textColor="@color/limegreen"
+                android:textColor="?attr/successTextColor"
                 android:textSize="10sp"
                 tools:ignore="SmallSp">
 

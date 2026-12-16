@@ -344,7 +344,7 @@ public class DrawingActivity extends BaseActivity implements View.OnClickListene
      */
     private void showDeviceSelectDialog() {
         DeviceSelectDialog dialog = new DeviceSelectDialog(this);
-        dialog.setTitle("选择同步设备");
+        dialog.setTitle(getString(R.string.select_sync_device));
         dialog.setShowAllDevices(false);
         dialog.setOnDeviceSelect(device -> {
             if (device.getDevIP() != null) {

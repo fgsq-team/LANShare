@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -8,7 +9,7 @@
     <LinearLayout
         android:id="@+id/photo_back_layout"
         android:layout_width="match_parent"
-        android:layout_height="35dp"
+        android:layout_height="44dp"
         android:orientation="horizontal"
         android:paddingLeft="20dp">
 
@@ -81,7 +82,7 @@
               android:id="@+id/app_tv_count"
               android:layout_width="wrap_content"
               android:layout_height="wrap_content"
-              android:text="0个应用"
+              tools:text="0个应用"
               android:textColor="#000000"
               android:textSize="16sp" />
 
@@ -89,22 +90,44 @@
               android:id="@+id/app_check_select_all"
               android:layout_width="wrap_content"
               android:layout_height="wrap_content"
-              android:text="全选" />
+              android:text="@string/select_all" />
 
 
       </LinearLayout>-->
 
-    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-        android:id="@+id/app_swipe"
+    <!-- SwipeRefreshLayout 只摆放它的第一个子 View，占位必须和它平级，放在这层 FrameLayout 里 -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/app_recy"
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/app_swipe"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent">
 
-    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/app_recy"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+        <!-- 应用列表为空（未扫到可发送的 apk）时的占位 -->
+        <LinearLayout
+            android:id="@+id/app_empty_layout"
+            style="@style/Widget.App.EmptyState">
+
+            <ImageView
+                style="@style/Widget.App.EmptyStateIcon"
+                app:srcCompat="@drawable/ic_empty_apps"
+                app:tint="?attr/textTertiaryColor" />
+
+            <TextView
+                style="@style/Widget.App.EmptyStateText"
+                android:text="@string/empty_no_apps" />
+        </LinearLayout>
+
+    </FrameLayout>
 
 </LinearLayout>
 

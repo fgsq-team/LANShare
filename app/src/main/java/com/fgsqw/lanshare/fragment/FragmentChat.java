@@ -276,8 +276,8 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
         List<MessageFileContent> fileInfos = (List<MessageFileContent>) dataObject[1];
         InfoDialog dialog = new InfoDialog(getContext(), R.style.AlertDialogTheme);
         dialog.setCancelable(false);
-        dialog.setTitle("APP更新请求");
-        dialog.setText(String.format("是否同意%s的获取的%d个APP更新请求", device.getDevName(), fileInfos.size()));
+        dialog.setTitle(R.string.app_update_request_title);
+        dialog.setText(getString(R.string.app_update_request_message, device.getDevName(), fileInfos.size()));
         dialog.setOnClickListener(agree -> {
             if (agree) {
                 LANService.getInstance().fileSend(LANService.getInstance().getDeviceManager().getDevice(device), device, fileInfos);
@@ -367,6 +367,7 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
         chatAdapter.setOnCheckedChangeListener(this);
         recyclerView.setLayoutManager(layoutManager);
         recyclerView.setAdapter(chatAdapter);
+        chatAdapter.bindEmptyView(recyclerView, view.findViewById(R.id.chat_empty_layout));
         recyclerView.setOnTouchListener((view, motionEvent) -> {
             hideSoftInput();
             editContent.clearFocus();
@@ -570,7 +571,7 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
 //        }
 
         if (messageContent instanceof MessageFileContent) {
-            popupMenu.getMenu().add(android.view.Menu.NONE, 777, 777, messageContent.isTextSelection() ? "取消选择文本" : "选择文本");
+            popupMenu.getMenu().add(android.view.Menu.NONE, 777, 777, getString(messageContent.isTextSelection() ? R.string.unselect_text : R.string.select_text));
         }
 
         // 弹出式菜单的菜单项点击事件
@@ -622,7 +623,7 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
                     } else if (messageContent instanceof MessageFileContent) {
                         MessageFileContent fileContent = (MessageFileContent) messageContent;
                         if (StringUtils.isEmpty(fileContent.getPath())) {
-                            T.s("不支持外部分享文件重新发送");
+                            T.s(R.string.share_resend_unsupported);
                             return false;
                         }
                         MessageFileContent fileSource = new MessageFileContent();
@@ -868,7 +869,7 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
                     T.s((R.string.Input_cannot_be_empty));
                     return;
                 } /*else if (message.length() > 700) {
-                    T.s("字符不长度能超出700个");
+                    T.s(R.string.message_too_long);
                     return;
                 }*/
                 MessageContent messageContent = new MessageContent();

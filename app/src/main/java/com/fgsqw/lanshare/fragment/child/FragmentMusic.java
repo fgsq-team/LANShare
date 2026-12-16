@@ -259,6 +259,7 @@ public class FragmentMusic extends BaseFragment implements View.OnClickListener 
             }
         });
         mRecyclerView.setAdapter(musicAdapter);
+        musicAdapter.bindEmptyView(mRecyclerView, view.findViewById(R.id.music_empty_layout));
         seekbar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int i, boolean b) {

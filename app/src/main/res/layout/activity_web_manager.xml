@@ -8,44 +8,12 @@
     android:orientation="vertical">
 
     <!-- Toolbar -->
-    <androidx.appcompat.widget.Toolbar
+    <!-- 顶栏与其余二级页共用一份 page_toolbar，标题在 Activity 里按 page_toolbar_title 设置 -->
+    <include
+        android:id="@+id/page_toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="?attr/toolbarBackground"
-        android:elevation="0dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp">
-
-            <ImageView
-                android:id="@+id/web_manager_exit_img"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:background="?android:attr/selectableItemBackground"
-                android:clickable="true"
-                android:focusable="true"
-                android:padding="2dp"
-                app:srcCompat="@drawable/ic_arrow_back"
-                app:tint="?attr/iconColor" />
-
-            <TextView
-                android:id="@+id/web_manager_title"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:text="@string/web_authorization_list"
-                android:textColor="?attr/toolbarTextColor"
-                android:textSize="20sp"
-                android:textStyle="bold" />
-
-        </LinearLayout>
-
-    </androidx.appcompat.widget.Toolbar>
+        layout="@layout/page_toolbar" />
 
     <!-- 内容区域 -->
     <RelativeLayout

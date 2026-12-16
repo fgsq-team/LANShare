@@ -92,4 +92,10 @@
     <!-- 设备选择弹窗信息文字 -->
     <color name="deviceInfoTextColor">#999999</color>             <!-- 设备IP等次要信息 -->
 
+    <!-- 扫码页叠在相机预览上的控件（预览本身是暗画面，遮罩和文字不随主题变） -->
+    <color name="scanScrim">#A6000000</color>                  <!-- 顶栏遮罩 -->
+    <color name="scanOverlayText">#FFFFFFFF</color>            <!-- 顶栏文字与图标 -->
+    <color name="scanTorchOn">#FFFFC107</color>                <!-- 闪光灯开启时的图标色 -->
+    <color name="scanItemPressed">#33FFFFFF</color>            <!-- 扫码页按钮按下态 -->
+
 </resources>

@@ -227,7 +227,7 @@ public class FileTransferManager {
             outFileStream = new FileOutputStream(outFile);
         } catch (IOException e) {
             logger.error("error: ", e);
-            T.s("打开文件：" + outFile.getPath() + "失败");
+            T.s(R.string.open_file_failed, outFile.getPath());
             return -1;
         }
         dataDec.reset();
@@ -265,7 +265,7 @@ public class FileTransferManager {
                     break;
                 } else {
                     logger.debug("close");
-                    T.s("接收：" + fileContent.getContent() + " 被中断");
+                    T.s(R.string.receive_interrupted, fileContent.getContent());
                     thatTotal = -3;
                     break;
                 }
@@ -297,7 +297,7 @@ public class FileTransferManager {
             outFileStream = new FileOutputStream(outFile);
         } catch (FileNotFoundException e) {
             logger.error("error: ", e);
-            T.s("打开文件：" + outFile.getPath() + "失败");
+            T.s(R.string.open_file_failed, outFile.getPath());
             return -1;
         }
         dataDec.reset();
@@ -336,7 +336,7 @@ public class FileTransferManager {
                     break;
                 } else {
                     logger.debug("close");
-                    T.s("接收：" + fileContent.getContent() + " 被中断");
+                    T.s(R.string.receive_interrupted, fileContent.getContent());
                     thatTotal = -3;
                     break;
                 }
@@ -659,7 +659,7 @@ public class FileTransferManager {
                         }
                     } catch (FileNotFoundException e) {
                         logger.error("error: ", e);
-                        T.s("发送文件失败，文件：" + fileContent.getContent() + "不存在");
+                        T.s(R.string.send_file_missing, fileContent.getContent());
                         continue;
                     }
                     if (encData) {
@@ -723,7 +723,7 @@ public class FileTransferManager {
                 read = mInput.read();
                 if (read == LCmd.FS_BREAK) {
                     thatSend = 0;
-                    T.s("发送文件：" + content.getContent() + " 被中断");
+                    T.s(R.string.send_interrupted, content.getContent());
                     break;
                 }
                 if (!content.isTransfer()) {
@@ -783,7 +783,7 @@ public class FileTransferManager {
                 read = mInput.read();
                 if (read == LCmd.FS_BREAK) {
                     thatSend = 0;
-                    T.s("发送文件：" + content.getContent() + " 被中断");
+                    T.s(R.string.send_interrupted, content.getContent());
                     break;
                 }
                 if (!content.isTransfer()) {
@@ -935,7 +935,7 @@ public class FileTransferManager {
                 Device fromDevice = deviceManager.getDevice(device);
                 List<MessageApkContent> apkFileList = com.fgsqw.lanshare.fragment.data.AnyData.apkFileList;
                 if (apkFileList == null || apkFileList.isEmpty()) {
-                    T.s("APP列表为空");
+                    T.s(R.string.app_list_empty);
                     return;
                 }
                 com.alibaba.fastjson.JSONArray apkArray = new com.alibaba.fastjson.JSONArray();
@@ -979,9 +979,9 @@ public class FileTransferManager {
                 String string = dataDec.getString();
                 apkArray = com.alibaba.fastjson.JSON.parseArray(string);
                 if (apkArray.isEmpty()) {
-                    T.s("没有在" + device.getDevName() + "中找到更新");
+                    T.s(R.string.update_not_found, device.getDevName());
                 } else {
-                    T.s("在" + device.getDevName() + "中找到" + apkArray.size() + "个更新");
+                    T.s(R.string.update_found_count, device.getDevName(), apkArray.size());
                 }
                 Message mMessage = Message.obtain();
                 mMessage.what = LCmd.SERVICE_UPDATE_APPS;

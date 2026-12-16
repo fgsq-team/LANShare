@@ -125,6 +125,7 @@ public class FragmentSearch extends BaseFragment implements View.OnClickListener
             }
         });
         mRecyclerView.setAdapter(searchAdapter);
+        searchAdapter.bindEmptyView(mRecyclerView, view.findViewById(R.id.search_empty_layout));
 
     }
 

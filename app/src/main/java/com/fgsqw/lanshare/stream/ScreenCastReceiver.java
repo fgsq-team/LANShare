@@ -1,5 +1,7 @@
 package com.fgsqw.lanshare.stream;
 
+import com.fgsqw.lanshare.R;
+import com.fgsqw.lanshare.App;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -354,7 +356,7 @@ public final class ScreenCastReceiver {
             if (running) {
                 String msg = e.getMessage();
                 // EOFException 没有 message，对端关连接就是这种情况；别让用户以为是解码出错
-                notifyError(msg == null || msg.isEmpty() ? "对方已结束投屏" : msg);
+                notifyError(msg == null || msg.isEmpty() ? App.getResString(R.string.cast_peer_ended) : msg);
             }
         } finally {
             release();
@@ -539,7 +541,7 @@ public final class ScreenCastReceiver {
             try {
                 videoDecoder = openDecoder(false);
             } catch (Exception e2) {
-                notifyError("视频解码器创建失败：" + e2.getMessage());
+                notifyError(App.getResString(R.string.cast_video_decoder_failed, e2.getMessage()));
                 return;
             }
         }
@@ -817,7 +819,7 @@ public final class ScreenCastReceiver {
                 lastFpsAt = now;
             }
         } catch (Exception e) {
-            notifyError("视频解码失败：" + e.getMessage());
+            notifyError(App.getResString(R.string.cast_video_decode_failed, e.getMessage()));
         }
     }
 
@@ -993,7 +995,7 @@ public final class ScreenCastReceiver {
                         + " ascHex=" + hex(asc));
             } catch (Exception e) {
                 releaseAudio();
-                notifyError("音频解码器创建失败：" + e.getMessage());
+                notifyError(App.getResString(R.string.cast_audio_decoder_failed, e.getMessage()));
             }
         }
     }
@@ -1083,7 +1085,7 @@ public final class ScreenCastReceiver {
             }
             drainAudio();
         } catch (Exception e) {
-            notifyError("音频解码失败：" + e.getMessage());
+            notifyError(App.getResString(R.string.cast_audio_decode_failed, e.getMessage()));
         }
     }
 

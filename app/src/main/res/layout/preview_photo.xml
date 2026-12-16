@@ -41,6 +41,7 @@
             android:id="@+id/preview_btn_back"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
+            android:contentDescription="@string/cd_back"
             android:foreground="@drawable/btn_back_selector">
 
             <ImageView

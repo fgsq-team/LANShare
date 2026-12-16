@@ -6,6 +6,7 @@ import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 import androidx.recyclerview.widget.RecyclerView;
+import com.fgsqw.lanshare.widget.EmptyAwareAdapter;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -21,7 +22,7 @@ import com.fgsqw.lanshare.pojo.message.MessageMediaContent;
 import java.util.HashSet;
 import java.util.List;
 
-public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.ViewHolder> {
+public class MediaAdapter extends EmptyAwareAdapter<MediaAdapter.ViewHolder> {
     private final Context mContext;//上下文对象
     //    private List<MediaInfo> mFileUtils;   //图片列表
     private final LayoutInflater mInflater;//

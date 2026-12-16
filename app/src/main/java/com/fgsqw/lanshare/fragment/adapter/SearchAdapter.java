@@ -5,6 +5,7 @@ import android.content.Context;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
+import com.fgsqw.lanshare.widget.EmptyAwareAdapter;
 
 import android.view.LayoutInflater;
 import android.view.View;
@@ -32,7 +33,7 @@ import java.util.List;
  * @comments 文件搜索列表适配器
  * @date 2024/7/13 10:50
  */
-public class SearchAdapter extends RecyclerView.Adapter<SearchAdapter.ViewHolder> {
+public class SearchAdapter extends EmptyAwareAdapter<SearchAdapter.ViewHolder> {
 
     private final LayoutInflater mInflater;
     private final FragmentSearch fragmentSearch;

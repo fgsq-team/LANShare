@@ -52,15 +52,15 @@ public class DeviceDialogAdapter extends RecyclerView.Adapter<DeviceDialogAdapte
         // 只有 App 和 Rust 桌面端实现了「投屏+输入注入」协议，网页端和未识别设备不出现控制入口
         boolean controllable = device.getDevMode() == Device.ANDROID || device.getDevMode() == Device.WINDOWS;
         InfoDialog dialog = new InfoDialog(context);
-        dialog.setTitle(controllable ? context.getString(R.string.device_actions) : "复制文本");
+        dialog.setTitle(context.getString(controllable ? R.string.device_actions : R.string.copy_text));
         List<String> itemList = new ArrayList<>();
         if (controllable) {
             itemList.add(context.getString(R.string.screen_cast_to_device));
         }
-        itemList.add("复制IP");
-        itemList.add("复制设备名");
-        itemList.add("复制网页地址");
-        itemList.add("复制所有");
+        itemList.add(context.getString(R.string.copy_ip));
+        itemList.add(context.getString(R.string.copy_dev_name));
+        itemList.add(context.getString(R.string.copy_web_addr));
+        itemList.add(context.getString(R.string.copy_all));
         String[] items = itemList.toArray(new String[0]);
         ClipboardManager cb = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
         dialog.setItems(items);
@@ -80,11 +80,12 @@ public class DeviceDialogAdapter extends RecyclerView.Adapter<DeviceDialogAdapte
                     cb.setPrimaryClip(ClipData.newPlainText("text", "http://" + device.getDevIP() + ":" + device.getDevPort()));
                     break;
                 case 3: {
-                    String text = "设备名称: " + device.getDevName() + "\n";
-                    text += "设备电量: " + device.getBatteryLevel() + "\n";
-                    text += "是否在充电: " + (device.getChargeStatus() == 1 ? "是" : "否") + "\n";
-                    text += "设备IP: " + device.getDevIP() + "\n";
-                    text += "网页地址: " + "http://" + device.getDevIP() + ":" + device.getDevPort();
+                    String text = context.getString(R.string.dev_name_label) + device.getDevName() + "\n";
+                    text += context.getString(R.string.dev_battery_label) + device.getBatteryLevel() + "\n";
+                    text += context.getString(R.string.dev_charging_label)
+                            + context.getString(device.getChargeStatus() == 1 ? R.string.yes : R.string.no) + "\n";
+                    text += context.getString(R.string.dev_ip_label) + device.getDevIP() + "\n";
+                    text += context.getString(R.string.dev_web_label) + "http://" + device.getDevIP() + ":" + device.getDevPort();
                     cb.setPrimaryClip(ClipData.newPlainText("text", text));
                 }
                 break;

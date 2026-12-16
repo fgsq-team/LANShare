@@ -548,7 +548,7 @@ public class FileSearchUtils {
             String existsPermission = PermissionsUtils.existsGrantedUriPermission(uri, context);
             if (existsPermission == null) {
                 if (!(context instanceof Activity)) {
-                    throw new RuntimeException("请手动在软件中授权此文件夹");
+                    throw new RuntimeException(App.getResString(R.string.please_manually_authorize_this_folder_in_the_software));
                 }
                 PermissionsUtils.goApplyUriPermissionPage(uri, (Activity) context);
                 return fileList;

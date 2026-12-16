@@ -11,6 +11,7 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.core.widget.TextViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
+import com.fgsqw.lanshare.widget.EmptyAwareAdapter;
 
 import android.view.GestureDetector;
 import android.view.LayoutInflater;
@@ -33,7 +34,7 @@ import com.fgsqw.lanshare.toast.T;
 
 import java.util.List;
 
-public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+public class ChatAdapter extends EmptyAwareAdapter<RecyclerView.ViewHolder> {
 
     public static final int TYPE_TIME_MSG = -1;
     public static final int TYPE_MSG_LEFT = 1;
@@ -136,7 +137,7 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             fileMsgHolder.progressBar.setVisibility(status ? View.GONE : View.VISIBLE);
             fileMsgHolder.stateTv.setVisibility(status ? View.VISIBLE : View.GONE);
             if (status) {
-                fileMsgHolder.stateTv.setText(messageFileContent.getStateMessage());
+                fileMsgHolder.stateTv.setText(stateText(messageFileContent.getStateMessage()));
                 boolean left = messageContent.isLeft();
                 // 状态做成"胶囊徽章": 前置状态图标 + 文字; 右侧蓝色气泡用白色文字(深色徽章衬托), 左侧浅底用对应语义色
                 if (messageFileContent.existStatus(MessageContent.SUCCESS)) {
@@ -169,7 +170,7 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 boolean statusSuccess = mediaContent.existStatus(MessageContent.SUCCESS);
                 mediaMsgHolder.mediaInfo.setVisibility(statusSuccess ? View.GONE : View.VISIBLE);
                 mediaMsgHolder.stateTv.setTextColor(statusSuccess ? (messageContent.isLeft() ? leftSuccessColor : rightSuccessColor) : errorColor);
-                mediaMsgHolder.stateTv.setText(mediaContent.getStateMessage());
+                mediaMsgHolder.stateTv.setText(stateText(mediaContent.getStateMessage()));
                 Glide.with(mContext).load(statusSuccess ? mediaContent.getPath() : ((Drawable) null))
                         .apply(options)
                         .into(mediaMsgHolder.media);
@@ -191,11 +192,11 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 String timeOfDay = DateUtils.getTimeOfDay(time);
                 timeMsgHolder.tvTime.setText(timeOfDay + DateUtils.formatDate(timeContent.getCreateTime(), "HH:mm"));
             } else if (DateUtils.isYesterday(time)) {
-                timeMsgHolder.tvTime.setText("昨天" + DateUtils.formatDate(timeContent.getCreateTime(), "HH:mm"));
+                timeMsgHolder.tvTime.setText(mContext.getString(R.string.yesterday) + " " + DateUtils.formatDate(timeContent.getCreateTime(), "HH:mm"));
             } else if (DateUtils.isCurrentMonth(time) || DateUtils.isCurrentYear(time)) {
-                timeMsgHolder.tvTime.setText(DateUtils.formatDate(timeContent.getCreateTime(), "MM月dd日 HH:mm"));
+                timeMsgHolder.tvTime.setText(DateUtils.formatDate(timeContent.getCreateTime(), mContext.getString(R.string.date_pattern_month_day)));
             } else {
-                timeMsgHolder.tvTime.setText(DateUtils.formatDate(timeContent.getCreateTime(), "yyyy年MM月dd日 HH:mm"));
+                timeMsgHolder.tvTime.setText(DateUtils.formatDate(timeContent.getCreateTime(), mContext.getString(R.string.date_pattern_full)));
             }
         } /*else if (itemViewType == TYPE_GPS_MSG_LEFT || itemViewType == TYPE_GPS_MSG_RIGHT) {
             GPSMsgHolder msgHolder = (GPSMsgHolder) absMsgHolder;
@@ -334,5 +335,31 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             return typedValue.data;
         }
         return 0;
+    }
+
+    /**
+     * 传输状态文案：库里存的是写入当时的中文，
+     * 这里在显示时映射一次，换语言后旧记录也能跟着翻。
+     */
+    private String stateText(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        switch (raw) {
+            case "发送成功":
+                return mContext.getString(R.string.send_success);
+            case "发送失败":
+                return mContext.getString(R.string.send_failed);
+            case "接收成功":
+                return mContext.getString(R.string.recv_success);
+            case "接收失败":
+                return mContext.getString(R.string.recv_failed);
+            case "未完成":
+                return mContext.getString(R.string.state_incomplete);
+            case "文件已被删除":
+                return mContext.getString(R.string.state_file_deleted);
+            default:
+                return raw;
+        }
     }
 }

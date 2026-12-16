@@ -1,5 +1,6 @@
 package com.fgsqw.lanshare.utils;
 
+import com.fgsqw.lanshare.R;
 import android.content.Context;
 import android.os.Build;
 import android.os.Environment;
@@ -100,7 +101,7 @@ public class StorageUtils {
                     }
                     StorageInfo storageInfo = new StorageInfo();
                     storageInfo.setPath(path);
-                    storageInfo.setName(primary ? "内置储存" : "外置储存");
+                    storageInfo.setName(context.getString(primary ? R.string.storage_internal : R.string.storage_external));
                     storageInfo.setUuid(path);
                     storageInfo.setRemovable(false);
                     storageInfo.setEmulated(false);

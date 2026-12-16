@@ -198,6 +198,7 @@ public class FragmentFileList extends BaseFragment implements View.OnClickListen
             }
         });
         mRecyclerView.setAdapter(mFileAdapter);
+        mFileAdapter.bindEmptyView(mRecyclerView, view.findViewById(R.id.file_empty_layout));
     }
 
     // 文件列表返回上一级
@@ -305,7 +306,7 @@ public class FragmentFileList extends BaseFragment implements View.OnClickListen
     }
 
     private void searchFile(String path) {
-        EditTextDialog dialog = new EditTextDialog(getContext(), false, "搜索文件", "", "请输入搜索内容");
+        EditTextDialog dialog = new EditTextDialog(getContext(), false, getString(R.string.search_file), "", getString(R.string.search_file_hint));
         dialog.setOnClickListener((ok, str) -> {
             dataCenterActivity.searchFile(path, str);
         });

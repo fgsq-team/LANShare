@@ -24,19 +24,6 @@
     </item>
 
     <item
-        android:id="@+id/drawer_group_share"
-        android:title="@string/drawer_group_share">
-        <menu>
-            <item
-                android:id="@+id/menu_web_manager"
-                android:title="@string/web_client_management" />
-            <item
-                android:id="@+id/menu_file_sync"
-                android:title="@string/media_sharing_amnagement" />
-        </menu>
-    </item>
-
-    <item
         android:id="@+id/drawer_group_files"
         android:title="@string/drawer_group_files">
         <menu>

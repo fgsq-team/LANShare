@@ -1,5 +1,6 @@
 package com.fgsqw.lanshare.dialog;
 
+import com.fgsqw.lanshare.App;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -54,6 +55,7 @@ public class SelectStorageDialog extends BaseDialog implements SelectStorageDial
         dialogAdapter = new SelectStorageDialogAdapter();
         recyclerView.setAdapter(dialogAdapter);
         dialogAdapter.setOnItemClickListener(this);
+        dialogAdapter.bindEmptyView(recyclerView, findViewById(R.id.storage_empty_layout));
     }
 
     @Override
@@ -65,7 +67,7 @@ public class SelectStorageDialog extends BaseDialog implements SelectStorageDial
                 String existsPermission = PermissionsUtils.existsGrantedUriPermission(uri, context);
                 if (existsPermission == null) {
                     if (!(context instanceof Activity)) {
-                        throw new RuntimeException("请手动在软件中授权此文件夹");
+                        throw new RuntimeException(App.getResString(R.string.please_manually_authorize_this_folder_in_the_software));
                     }
                     PermissionsUtils.goApplyUriPermissionPage(uri, (Activity) context);
                     return;

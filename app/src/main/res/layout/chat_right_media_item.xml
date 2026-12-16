@@ -27,6 +27,7 @@
         android:layout_marginRight="10dp">
 
         <ImageView
+            android:contentDescription="@string/cd_avatar"
             android:id="@+id/chat_item_header"
             android:layout_width="40dp"
             android:layout_height="40dp"
@@ -51,10 +52,12 @@
             android:textColor="?attr/android:textColorSecondary" />
 
 
+        <!-- 尺寸和左侧气泡一致（160x110）：原来容器 150x100 里塞了个 160x110 的信息层，
+             四周各被裁掉 5dp，同一条媒体消息左右两侧看起来也不一样大。 -->
         <RelativeLayout
             android:id="@+id/chat_item_layout_content"
-            android:layout_width="150dp"
-            android:layout_height="100dp"
+            android:layout_width="160dp"
+            android:layout_height="110dp"
             android:layout_below="@+id/chat_item_tv_user"
             android:layout_centerVertical="true"
             android:layout_marginEnd="5dp"
@@ -65,8 +68,8 @@
 
             <com.fgsqw.lanshare.widget.RoundImageView
                 android:id="@+id/chat_media_image"
-                android:layout_width="150dp"
-                android:layout_height="100dp"
+                android:layout_width="160dp"
+                android:layout_height="110dp"
                 android:layout_alignParentStart="true"
                 android:layout_alignParentLeft="true"
                 android:layout_marginStart="0dp"

@@ -39,9 +39,9 @@ public class FileSyncManagerActivity extends BaseActivity implements View.OnClic
         setContentView(R.layout.activity_web_manager);
         fileSyncDBUtil = new FileSyncDBUtil(this);
         recyclerView = bind(R.id.web_manager_recy);
-        webManagerExitImg = bind(R.id.web_manager_exit_img);
+        webManagerExitImg = bind(R.id.page_toolbar_back);
         addButton = bind(R.id.web_manager_add_button);
-        webManagerTitle = bind(R.id.web_manager_title);
+        webManagerTitle = bind(R.id.page_toolbar_title);
         emptyLayout = bind(R.id.web_manager_empty_layout);
         emptyText = bind(R.id.web_manager_empty_text);
         itemList = generateItemList();
@@ -72,7 +72,7 @@ public class FileSyncManagerActivity extends BaseActivity implements View.OnClic
 
     @Override
     public void onClick(View v) {
-        if (v.getId() == R.id.web_manager_exit_img) {
+        if (v.getId() == R.id.page_toolbar_back) {
             finish();
         }
     }

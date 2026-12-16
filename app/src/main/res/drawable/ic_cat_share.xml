@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置分类「共享管理」的图标：显示器 + 手机，表示对外接入的客户端 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M3.3,3 h10.4 a1.8,1.8 0 0 1 1.8,1.8 v7.4 a1.8,1.8 0 0 1 -1.8,1.8 H3.3 A1.8,1.8 0 0 1 1.5,12.2 V4.8 A1.8,1.8 0 0 1 3.3,3 z
+            M3.6,5.1 h9.8 v6.8 h-9.8 z
+            M7.2,14 h2.8 v2.2 h-2.8 z
+            M4.8,16.2 h7.6 v1.6 h-7.6 z
+            M18.3,6.5 h2.4 a1.8,1.8 0 0 1 1.8,1.8 v9.4 a1.8,1.8 0 0 1 -1.8,1.8 h-2.4 a1.8,1.8 0 0 1 -1.8,-1.8 V8.3 A1.8,1.8 0 0 1 18.3,6.5 z
+            M17.7,8.6 h3.6 v7.6 h-3.6 z" />
+</vector>

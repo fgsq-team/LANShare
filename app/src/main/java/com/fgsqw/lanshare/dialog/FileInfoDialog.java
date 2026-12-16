@@ -48,14 +48,14 @@ public class FileInfoDialog extends BaseDialog {
         long fileSize = file.length();
         long lastModified = file.lastModified();
 
-        textViewTitle.setText("文件信息");
-        textViewFileNameLabel.setText("文件名：");
+        textViewTitle.setText(getContext().getString(R.string.file_info_title));
+        textViewFileNameLabel.setText(getContext().getString(R.string.file_name_label));
         textViewFileName.setText(fileName);
-        textViewFilePathLabel.setText("路径：");
+        textViewFilePathLabel.setText(getContext().getString(R.string.file_path_label));
         textViewFilePath.setText(filePath);
-        textViewFileSizeLabel.setText("大小：");
+        textViewFileSizeLabel.setText(getContext().getString(R.string.file_size_label));
         textViewFileSize.setText(FileUtil.computeSize(fileSize));
-        textViewLastModifiedLabel.setText("修改时间：");
+        textViewLastModifiedLabel.setText(getContext().getString(R.string.file_mtime_label));
         textViewLastModified.setText(formatDate(lastModified));
     }
 

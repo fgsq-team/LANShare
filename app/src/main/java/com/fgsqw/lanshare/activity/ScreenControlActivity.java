@@ -1,8 +1,10 @@
 package com.fgsqw.lanshare.activity;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Bundle;
 
+import com.fgsqw.lanshare.utils.LanguageUtils;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.dialog.InfoDialog;
 import com.fgsqw.lanshare.service.TouchController;
@@ -18,6 +20,13 @@ import com.fgsqw.lanshare.toast.T;
  * @version 1.0
  */
 public class ScreenControlActivity extends Activity {
+
+    // 不走 BaseActivity，语言得自己接：见 LanguageUtils
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(LanguageUtils.wrap(newBase));
+    }
+
 
     public static final String ACTION_STOP = "com.fgsqw.lanshare.action.SCREEN_CONTROL_STOP";
     /** true 表示申请来自软件内投屏的反向控制（另一台设备），而非网页端 */

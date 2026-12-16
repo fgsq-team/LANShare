@@ -1,5 +1,6 @@
 package com.fgsqw.lanshare.dialog;
 
+import com.fgsqw.lanshare.R;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -35,7 +36,7 @@ public class ColorPickerDialog extends Dialog {
 
     private final OnColorSelectedListener listener;
     private final float[] hsv = {0, 1, 1};
-    private String title = "选择颜色";
+    private String title;
 
     // UI
     private View colorPreview;
@@ -78,7 +79,7 @@ public class ColorPickerDialog extends Dialog {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setTitle(title);
+        setTitle(title == null ? getContext().getString(R.string.pick_color) : title);
         setContentView(buildContent());
         if (getWindow() != null) {
             getWindow().setLayout(
@@ -132,7 +133,7 @@ public class ColorPickerDialog extends Dialog {
             updateAll();
         });
         root.addView(hueSlider);
-        addSliderLabel(root, "色相");
+        addSliderLabel(root, getContext().getString(R.string.color_hue));
 
         // 饱和度 (S) 色条：白 → 纯色（动态更新）
         satSlider = new ColorSlider(getContext(), new int[]{0xFFFFFFFF, 0xFFFF0000});
@@ -146,7 +147,7 @@ public class ColorPickerDialog extends Dialog {
             updateAll();
         });
         root.addView(satSlider);
-        addSliderLabel(root, "饱和度");
+        addSliderLabel(root, getContext().getString(R.string.color_saturation));
 
         // 明度 (V) 色条：黑 → 纯色（动态更新）
         valSlider = new ColorSlider(getContext(), new int[]{0xFF000000, 0xFFFF0000});
@@ -160,7 +161,7 @@ public class ColorPickerDialog extends Dialog {
             updateAll();
         });
         root.addView(valSlider);
-        addSliderLabel(root, "明度");
+        addSliderLabel(root, getContext().getString(R.string.color_brightness));
 
         // 按钮行
         LinearLayout btnRow = new LinearLayout(getContext());
@@ -172,12 +173,12 @@ public class ColorPickerDialog extends Dialog {
         btnRow.setLayoutParams(btnRowLp);
 
         Button cancelBtn = new Button(getContext());
-        cancelBtn.setText("取消");
+        cancelBtn.setText(getContext().getString(R.string.cancel));
         cancelBtn.setOnClickListener(v -> dismiss());
         btnRow.addView(cancelBtn);
 
         Button okBtn = new Button(getContext());
-        okBtn.setText("确定");
+        okBtn.setText(getContext().getString(R.string.confirm));
         LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         okLp.setMarginStart((int) (12 * d));
