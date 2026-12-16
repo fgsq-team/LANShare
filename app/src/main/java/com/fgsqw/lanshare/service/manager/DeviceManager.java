@@ -198,7 +198,7 @@ public class DeviceManager {
         if (!netInfoList.isEmpty()) {
             ip = "http://" + netInfoList.get(0).getIp();
         } else if (!ipv6NetInfoList.isEmpty()) {
-            ip = "http://[" + ipv6NetInfoList.get(0).getIp();
+            ip = "http://[" + ipv6NetInfoList.get(0).getIp() + "]";
         }
         if (!ip.equals(currentIp)) {
             Message mMessage = Message.obtain();

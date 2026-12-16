@@ -36,8 +36,10 @@ public class Config {
     public static int FILE_SERVER_PORT = 5856;
     // 局域网设备扫描时间间隔
     public static final int SCANN_TIME = 5;
-    // 文件保存路径
-    public static final String DEFAULT_FILE_SAVE_PATH = "/LANShare/";
+    // 文件保存路径（相对外部存储根目录，即 /storage/emulated/0/Download/LANShare/）
+    public static final String DEFAULT_FILE_SAVE_PATH = "/Download/LANShare/";
+    /** 1.3.6 之前的默认目录，仅用于把没改过路径的老装机搬到新默认值 */
+    public static final String LEGACY_FILE_SAVE_PATH = "/LANShare/";
     // 文件储存路径
     public static String FILE_SAVE_PATH = DEFAULT_FILE_SAVE_PATH;
     // 设备名称
@@ -109,9 +111,11 @@ public class Config {
 
     public static void initConfig(PrefUtil prefUtil) {
         String filePath = prefUtil.getString(PreConfig.FILE_PATH);
-        if (filePath.isEmpty()) {
-            prefUtil.saveString(PreConfig.FILE_PATH, Config.DEFAULT_FILE_SAVE_PATH);
-            filePath = Config.DEFAULT_FILE_SAVE_PATH;
+        // 首装要落一个默认值，老装机又把默认值当选择存过一遍，所以只认"还停在旧默认目录"这一种情况搬家；
+        // 用户在设置里自己填过的路径一律不动
+        if (filePath.isEmpty() || LEGACY_FILE_SAVE_PATH.equals(filePath)) {
+            prefUtil.saveString(PreConfig.FILE_PATH, DEFAULT_FILE_SAVE_PATH);
+            filePath = DEFAULT_FILE_SAVE_PATH;
         }
         String userName = prefUtil.getString(PreConfig.USER_NAME);
         if (userName.isEmpty()) {
