@@ -36,6 +36,7 @@ import com.fgsqw.lanshare.utils.LLog;
 import com.fgsqw.lanshare.utils.PermissionsUtils;
 import com.fgsqw.lanshare.utils.PrefUtil;
 import com.fgsqw.lanshare.utils.ThreadUtils;
+import com.fgsqw.lanshare.update.AppUpdater;
 import com.fgsqw.lanshare.web.LHttpServer;
 
 import java.util.ArrayList;
@@ -74,6 +75,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     LinearLayout setting_default_select_only_one_device;
     LinearLayout setting_theme; // 添加主题设置项
     LinearLayout setting_language; // 语言设置项
+    LinearLayout setting_update_channel; // 更新渠道（官方 / GitHub 开发版）
     LinearLayout setting_discovery_mode; // 设备搜索模式
     LinearLayout setting_cast_keep_alive; // 被控方录屏授权保活时长
     LinearLayout setting_cast_trust; // 免确认投屏的设备白名单
@@ -111,6 +113,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     TextView setting_activity_top_margin_num;
     TextView tv_theme; // 添加主题显示文本
     TextView tv_language; // 语言显示文本
+    TextView tv_update_channel; // 更新渠道显示文本
     TextView tv_discovery_mode; // 设备搜索模式显示文本
     TextView tv_cast_keep_alive;
     TextView tv_cast_trust;
@@ -173,6 +176,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_default_select_only_one_device = bind(R.id.setting_default_select_only_one_device);
         setting_theme = bind(R.id.setting_theme); // 绑定主题设置项
         setting_language = bind(R.id.setting_language);
+        setting_update_channel = bind(R.id.setting_update_channel);
         setting_discovery_mode = bind(R.id.setting_discovery_mode);
         setting_cast_keep_alive = bind(R.id.setting_cast_keep_alive);
         setting_cast_trust = bind(R.id.setting_cast_trust);
@@ -209,6 +213,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         tv_udp_port = bind(R.id.tv_udp_port);
         tv_theme = bind(R.id.tv_theme); // 绑定主题显示文本
         tv_language = bind(R.id.tv_language);
+        tv_update_channel = bind(R.id.tv_update_channel);
         tv_discovery_mode = bind(R.id.tv_discovery_mode);
         tv_cast_keep_alive = bind(R.id.tv_cast_keep_alive);
         tv_cast_trust = bind(R.id.tv_cast_trust);
@@ -243,6 +248,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_default_select_only_one_device.setOnClickListener(this);
         setting_theme.setOnClickListener(this); // 设置主题项点击监听
         setting_language.setOnClickListener(this);
+        setting_update_channel.setOnClickListener(this);
         setting_discovery_mode.setOnClickListener(this);
         setting_cast_keep_alive.setOnClickListener(this);
         setting_cast_trust.setOnClickListener(this);
@@ -558,6 +564,8 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         }
         // 语言项显示当前生效的选择
         tv_language.setText(LanguageUtils.labelOf(this, prefUtil.getInt(PreConfig.LANGUAGE, LanguageUtils.MODE_SYSTEM)));
+        // 更新渠道显示当前值，切换后由 showUpdateChannelDialog 刷新
+        tv_update_channel.setText(getString(AppUpdater.channelNameRes(AppUpdater.channel(this))));
         // 设置当前主题显示文本
         int themeMode = prefUtil.getInt(PreConfig.THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         switch (themeMode) {
@@ -667,6 +675,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
             }
             case R.id.setting_language: {
                 showLanguageSelectDialog();
+                break;
+            }
+            case R.id.setting_update_channel: {
+                showUpdateChannelDialog();
                 break;
             }
             case R.id.setting_discovery_mode: {
@@ -1265,6 +1277,35 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                 // 13 以下没有系统接管，得手动补刷一次全局配置，服务里的文案才跟着换
                 LanguageUtils.refreshApplicationResources(App.getInstance());
                 recreate();
+            }
+
+            @Override
+            public void onCancel() {
+            }
+        });
+        dialog.show();
+    }
+
+    private void showUpdateChannelDialog() {
+        String[] names = {getString(R.string.update_channel_official), getString(R.string.update_channel_github)};
+        int selected = AppUpdater.channel(this);
+        InfoDialog dialog = new InfoDialog(this);
+        dialog.setTitle(R.string.update_channel_title);
+        dialog.setSingleChoiceItems(names, selected);
+        dialog.setLeftButtonText(getString(R.string.cancel));
+        dialog.setOnSingleChoiceListener(new InfoDialog.OnSingleChoiceListener() {
+            @Override
+            public void onConfirm(int which) {
+                if (which == AppUpdater.channel(SettingActivity.this)) {
+                    return;
+                }
+                AppUpdater.setChannel(SettingActivity.this, which);
+                // "忽略此版本"记的是另一条流里的 versionCode，换了渠道再拿它压制提示就是凭空少一次更新
+                prefUtil.saveInt(PreConfig.NO_UPDATE_VERSION, -1);
+                tv_update_channel.setText(names[which]);
+                T.s(R.string.update_channel_switched, names[which]);
+                // 切完立刻按新渠道查一次，让人当场看到结果，而不是等下次开机
+                AppUpdater.check(SettingActivity.this, true, true);
             }
 
             @Override

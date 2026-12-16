@@ -65,6 +65,8 @@ public class PreConfig {
     public static String MEDIA_SYNC = "media_sync";
     // 不更新版本
     public static String NO_UPDATE_VERSION = "no_update_version";
+    // 更新渠道：0=官方服务器 1=GitHub 开发版（见 update.UpdateInfo.CHANNEL_*）
+    public static String UPDATE_CHANNEL = "update_channel";
     // 全局顶部外边距
     public static String ACTIVITY_TOP_MARGIN = "activity_top_margin";
     // 文件排序方式

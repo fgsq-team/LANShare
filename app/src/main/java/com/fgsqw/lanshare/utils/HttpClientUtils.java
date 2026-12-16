@@ -5,6 +5,7 @@ import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * @author fgsq
@@ -14,48 +15,6 @@ import java.util.Map;
 public class HttpClientUtils {
 
     private final static String END_FLAG = "\r\n";
-
-    /**
-     * @return String
-     * @author fgsq
-     * @comments 发送GET请求
-     * @date 2024/4/28 16:01
-     */
-    public static String sendGetRequest(String urlString, Map<String, String> paramsMap) {
-        try {
-            String connector;
-            if (urlString.contains("?")) {
-                connector = "&";
-            } else {
-                connector = "?";
-            }
-            StringBuilder sb = new StringBuilder(connector);
-            int i = 0;
-            for (Map.Entry<String, String> entry : paramsMap.entrySet()) {
-                i++;
-                sb.append(entry.getKey()).append("=").append(entry.getValue());
-                if (i < paramsMap.size()) {
-                    sb.append("&");
-                }
-            }
-            URL url = new URL(urlString + sb);
-            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-            connection.setRequestMethod("GET");
-            connection.setRequestProperty("Content-Type", "application/json");
-            BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()));
-            StringBuilder response = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                response.append(line);
-            }
-            reader.close();
-            connection.disconnect();
-            return response.toString();
-        } catch (IOException e) {
-            LLog.error(e);
-        }
-        return null;
-    }
 
     /**
      * @return String
@@ -148,42 +107,166 @@ public class HttpClientUtils {
     }
 
     /**
-     * @author fgsq
-     * @comments 下载文件
-     * @date 2024/4/28 16:01
+     * 带状态码、带超时的 GET。原来那个只认 2xx、出错一律返回 null 还不设超时，
+     * 更新检查这里必须区分"网络不通"和"GitHub 限流 403"，否则只能写"检查失败"这种废话。
      */
-    public static void downloadFile(String fileUrl, String saveFilePath, DownloadProgress downloadProgress) {
+    public static Response get(String urlString, Map<String, String> headers,
+                              int connectMs, int readMs) {
+        HttpURLConnection connection = null;
         try {
-            URL url = new URL(fileUrl);
-            HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+            URL url = new URL(urlString);
+            connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod("GET");
-            try (InputStream inputStream = connection.getInputStream();
-                 FileOutputStream outputStream = new FileOutputStream(saveFilePath)) {
-                byte[] buffer = new byte[4096];
-                int bytesRead;
-                long fileSize = connection.getContentLength();
-                long total = 0;
-                while ((bytesRead = inputStream.read(buffer)) != -1) {
-                    outputStream.write(buffer, 0, bytesRead);
-                    total += bytesRead;
-                    int progress = (int) (total * 100F / fileSize);
-                    if (downloadProgress != null) {
-                        downloadProgress.progress(progress);
-                    }
-                }
-                if (downloadProgress != null) {
-                    downloadProgress.complete(saveFilePath, fileSize);
+            connection.setConnectTimeout(connectMs);
+            connection.setReadTimeout(readMs);
+            connection.setInstanceFollowRedirects(true);
+            if (headers != null) {
+                for (Map.Entry<String, String> entry : headers.entrySet()) {
+                    connection.setRequestProperty(entry.getKey(), entry.getValue());
                 }
             }
-            connection.disconnect();
+            int code = connection.getResponseCode();
+            // 非 2xx 时正文在 errorStream 里，GitHub 的限流原因就写在那儿，不读等于不知道
+            InputStream raw = code >= 400 ? connection.getErrorStream() : connection.getInputStream();
+            return new Response(code, readAll(raw));
         } catch (IOException e) {
             LLog.error(e);
+            return new Response(-1, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
         }
     }
 
-    public interface DownloadProgress {
-        void progress(int p);
+    private static String readAll(InputStream stream) throws IOException {
+        if (stream == null) {
+            return "";
+        }
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[4096];
+        int read;
+        while ((read = stream.read(chunk)) != -1) {
+            buffer.write(chunk, 0, read);
+        }
+        stream.close();
+        return new String(buffer.toByteArray(), FileUtil.UTF_8);
+    }
 
-        void complete(String path, long fileSilze);
+    /**
+     * 可取消、能报失败的下载。旧 {@link #downloadFile} 把异常吞进日志且不回调，
+     * 用在更新上就是"进度条永远转圈"，所以下载 APK 一律走这条。
+     *
+     * @param cancel 外部置 true 即中断，并回调"已取消"
+     */
+    public static void download(String fileUrl, String saveFilePath, Map<String, String> headers,
+                                java.util.concurrent.atomic.AtomicBoolean cancel,
+                                DownloadListener listener) {
+        HttpURLConnection connection = null;
+        File target = new File(saveFilePath);
+        try {
+            URL url = new URL(fileUrl);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(15000);
+            // 分包之间允许更长的静默：GitHub 的 CDN 偶发几十秒不出数据，太短会把好下载掐死
+            connection.setReadTimeout(30000);
+            connection.setInstanceFollowRedirects(true);
+            if (headers != null) {
+                for (Map.Entry<String, String> entry : headers.entrySet()) {
+                    connection.setRequestProperty(entry.getKey(), entry.getValue());
+                }
+            }
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                fail(listener, target, "HTTP " + code);
+                return;
+            }
+            long total = contentLength(connection);
+            if (listener != null) {
+                listener.onLength(total);
+            }
+            long done = 0;
+            long lastReport = 0;
+            byte[] buffer = new byte[16384];
+            try (InputStream inputStream = connection.getInputStream();
+                 FileOutputStream outputStream = new FileOutputStream(target)) {
+                int read;
+                while ((read = inputStream.read(buffer)) != -1) {
+                    if (cancel != null && cancel.get()) {
+                        throw new IOException("cancelled");
+                    }
+                    outputStream.write(buffer, 0, read);
+                    done += read;
+                    long now = System.currentTimeMillis();
+                    if (listener != null && (now - lastReport >= 120 || (total > 0 && done == total))) {
+                        lastReport = now;
+                        listener.onProgress(done, total);
+                    }
+                }
+            }
+            if (total > 0 && done < total) {
+                fail(listener, target, "incomplete");
+                return;
+            }
+            if (listener != null) {
+                listener.onSuccess(saveFilePath, done);
+            }
+        } catch (IOException e) {
+            LLog.error(e);
+            fail(listener, target, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    /** Content-Length 要走 header 取 long：getContentLength 是 int，且这里只用它算百分比 */
+    private static long contentLength(HttpURLConnection connection) {
+        String value = connection.getHeaderField("Content-Length");
+        if (value == null) {
+            return -1;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
+    private static void fail(DownloadListener listener, File target, String message) {
+        // 半截包留着只会让下一次"断点"装出坏 APK，直接删掉
+        if (target.exists() && !target.delete()) {
+            target.deleteOnExit();
+        }
+        if (listener != null) {
+            listener.onFail(message);
+        }
+    }
+
+    public interface DownloadListener {
+        void onLength(long total);
+
+        void onProgress(long done, long total);
+
+        void onSuccess(String path, long total);
+
+        void onFail(String message);
+    }
+
+    /** 状态码 + 正文；{@code code==-1} 表示压根没连上，body 里是异常信息 */
+    public static final class Response {
+        public final int code;
+        public final String body;
+
+        Response(int code, String body) {
+            this.code = code;
+            this.body = body == null ? "" : body;
+        }
+
+        public boolean ok() {
+            return code >= 200 && code < 300;
+        }
     }
 }

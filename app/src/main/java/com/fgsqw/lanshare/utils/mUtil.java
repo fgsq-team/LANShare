@@ -3,7 +3,6 @@ package com.fgsqw.lanshare.utils;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.ProgressDialog;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
@@ -13,19 +12,16 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 
-import com.alibaba.fastjson.JSON;
-import com.alibaba.fastjson.JSONObject;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.config.Config;
-import com.fgsqw.lanshare.config.PreConfig;
 import com.fgsqw.lanshare.db.FileShareDBUtil;
 import com.fgsqw.lanshare.dialog.InfoDialog;
-import com.fgsqw.lanshare.dialog.WebDialog;
 import com.fgsqw.lanshare.pojo.Device;
 import com.fgsqw.lanshare.pojo.message.MessageFileContent;
 import com.fgsqw.lanshare.pojo.network.NetInfo;
 import com.fgsqw.lanshare.service.LANService;
 import com.fgsqw.lanshare.toast.T;
+import com.fgsqw.lanshare.update.AppUpdater;
 
 import java.io.File;
 import java.text.SimpleDateFormat;
@@ -124,87 +120,12 @@ public class mUtil {
 
     /**
      * @author fgsq
-     * @comments 版本更新检查
+     * @comments 版本更新检查。原实现直接写在这里，界面靠 WebDialog + 系统 ProgressDialog 拼，
+     * 异常全被吞掉、下载断了不停转圈，也换不了渠道。现在整体挪到 update.AppUpdater，这里只保留调用点。
      * @date 2024/4/27 14:26
      */
     public static void checkUpdate(boolean toast, boolean forceUpdate, Activity activity) {
-        PrefUtil prefUtil = new PrefUtil(activity);
-        ThreadUtils.runThread(() -> {
-            try {
-                int appVersionCode = mUtil.getAppVersionCode(activity);
-                Map<String, String> paramsMap = new HashMap<>();
-                paramsMap.put("type", (isDebug(activity) ? "debug_android" : "release_android"));
-                paramsMap.put("versionCode", String.valueOf(appVersionCode));
-                paramsMap.put("versionName", getAppVersionName(activity));
-                String s = HttpClientUtils.sendGetRequest(Config.SERVER + "/get_version", paramsMap);
-                JSONObject jsonObject = JSON.parseObject(s);
-                boolean isForceUpdate = jsonObject.getBoolean("isForceUpdate");
-                int versionCode = jsonObject.getIntValue("versionCode");
-                String fileUrl = jsonObject.getString("fileUrl");
-                int forceUpdateMinVersion = jsonObject.getIntValue("forceUpdateMinVersion");
-                int noUpdateVersion = prefUtil.getInt(PreConfig.NO_UPDATE_VERSION, -1);
-                isForceUpdate = isForceUpdate && appVersionCode < forceUpdateMinVersion;
-                if (versionCode > appVersionCode && (forceUpdate || versionCode > noUpdateVersion || isForceUpdate)) {
-                    boolean finalIsForceUpdate = isForceUpdate;
-                    ThreadUtils.threadUi(() -> {
-                        WebDialog infoDialog = new WebDialog(activity);
-                        infoDialog.setTitle(activity.getString(R.string.update_version));
-                        infoDialog.setWebContent(jsonObject.getString("updateContent"));
-                        infoDialog.setLeftButtonText(activity.getString(R.string.cancel));
-                        infoDialog.setRightButtonText(activity.getString(R.string.update));
-                        infoDialog.setCancelable(false);
-                        infoDialog.setOnClickListener(agree -> {
-                            if (agree) {
-                                prefUtil.saveInt(PreConfig.NO_UPDATE_VERSION, -1);
-                                ProgressDialog progressDialog = new ProgressDialog(activity);
-                                progressDialog.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-                                progressDialog.setCancelable(false);
-                                progressDialog.setCanceledOnTouchOutside(false);
-                                progressDialog.setButton(activity.getString(R.string.hide), (p1, p2) -> {
-                                    progressDialog.cancel();
-                                });
-                                progressDialog.setTitle(activity.getString(R.string.downloading));
-                                progressDialog.show();
-                                String url;
-                                if (fileUrl.startsWith("http")) {
-                                    url = fileUrl;
-                                } else {
-                                    url = Config.SERVER + fileUrl;
-                                }
-                                ThreadUtils.runThread(() -> HttpClientUtils.downloadFile(url + "?device=android&type=android",
-                                        activity.getExternalCacheDir().getPath() + "/update.apk",
-                                        new HttpClientUtils.DownloadProgress() {
-                                            @Override
-                                            public void progress(int p) {
-                                                ThreadUtils.threadUi(() -> {
-                                                    progressDialog.setProgress(p);
-                                                });
-                                            }
-
-                                            @Override
-                                            public void complete(String path, long fileSize) {
-                                                progressDialog.dismiss();
-                                                FileUtil.openFile(activity, new File(path));
-                                            }
-                                        }));
-                            } else {
-                                if (finalIsForceUpdate) {
-                                    prefUtil.saveInt(PreConfig.NO_UPDATE_VERSION, -1);
-                                    activity.finish();
-                                } else {
-                                    prefUtil.saveInt(PreConfig.NO_UPDATE_VERSION, versionCode);
-                                }
-                                infoDialog.dismiss();
-                            }
-                        });
-                        infoDialog.show();
-                    });
-                } else if (toast) {
-                    T.s(R.string.already_up_to_date);
-                }
-            } catch (Exception ignored) {
-            }
-        });
+        AppUpdater.check(activity, toast, forceUpdate);
     }
 
     /**
