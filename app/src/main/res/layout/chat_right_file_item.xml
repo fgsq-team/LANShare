@@ -27,6 +27,7 @@
         android:layout_marginRight="10dp">
 
         <ImageView
+            android:contentDescription="@string/cd_avatar"
             android:id="@+id/chat_item_header"
             android:layout_width="40dp"
             android:layout_height="40dp"
@@ -99,7 +100,7 @@
                         android:layout_below="@+id/chat_content"
                         android:text="149kb"
                         android:textColor="?attr/chatRightInfoTextColor"
-                        android:textSize="12dp" />
+                        android:textSize="12sp" />
 
                     <ProgressBar
                         android:id="@+id/chat_rc_msg_prog"

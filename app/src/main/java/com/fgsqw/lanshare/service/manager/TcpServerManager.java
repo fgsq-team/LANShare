@@ -259,7 +259,7 @@ public class TcpServerManager {
                 fsGetApps(dataDec, device, client, input, out);
             }
         } else {
-            T.s("不支持的版本");
+            T.s(R.string.unsupported_version);
         }
     }
 
@@ -526,7 +526,7 @@ public class TcpServerManager {
                            InputStream input, OutputStream out) throws Exception {
         List<MessageApkContent> apkFileList = AnyData.apkFileList;
         if (apkFileList == null || apkFileList.isEmpty()) {
-            T.s("APP列表为空");
+            T.s(R.string.app_list_empty);
             return;
         }
         byte[] buffer = new byte[1024 * 1024];

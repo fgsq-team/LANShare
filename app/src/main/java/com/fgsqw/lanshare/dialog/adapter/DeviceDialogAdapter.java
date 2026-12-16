@@ -18,10 +18,13 @@ import android.widget.TextView;
 
 import com.bumptech.glide.Glide;
 import com.fgsqw.lanshare.R;
+import com.fgsqw.lanshare.activity.ScreenCastViewerActivity;
 import com.fgsqw.lanshare.config.Config;
 import com.fgsqw.lanshare.dialog.FileInfoDialog;
 import com.fgsqw.lanshare.dialog.InfoDialog;
 import com.fgsqw.lanshare.pojo.Device;
+import com.fgsqw.lanshare.stream.ScreenCastControlRequester;
+import com.fgsqw.lanshare.toast.T;
 import com.fgsqw.lanshare.utils.CopFileTask;
 import com.fgsqw.lanshare.utils.FileUtil;
 import com.fgsqw.lanshare.utils.mUtil;
@@ -46,18 +49,27 @@ public class DeviceDialogAdapter extends RecyclerView.Adapter<DeviceDialogAdapte
     }
 
     public boolean onLongClick(Device device) {
+        // 只有 App 和 Rust 桌面端实现了「投屏+输入注入」协议，网页端和未识别设备不出现控制入口
+        boolean controllable = device.getDevMode() == Device.ANDROID || device.getDevMode() == Device.WINDOWS;
         InfoDialog dialog = new InfoDialog(context);
-        dialog.setTitle("复制文本");
-        String[] items = new String[]{
-                "复制IP",
-                "复制设备名",
-                "复制网页地址",
-                "复制所有",
-        };
+        dialog.setTitle(context.getString(controllable ? R.string.device_actions : R.string.copy_text));
+        List<String> itemList = new ArrayList<>();
+        if (controllable) {
+            itemList.add(context.getString(R.string.screen_cast_to_device));
+        }
+        itemList.add(context.getString(R.string.copy_ip));
+        itemList.add(context.getString(R.string.copy_dev_name));
+        itemList.add(context.getString(R.string.copy_web_addr));
+        itemList.add(context.getString(R.string.copy_all));
+        String[] items = itemList.toArray(new String[0]);
         ClipboardManager cb = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
         dialog.setItems(items);
         dialog.setOnItemClickListener(arg1 -> {
-            switch (arg1) {
+            if (controllable && arg1 == 0) {
+                startControl(device);
+                return;
+            }
+            switch (controllable ? arg1 - 1 : arg1) {
                 case 0:
                     cb.setPrimaryClip(ClipData.newPlainText("text", device.getDevIP()));
                     break;
@@ -68,11 +80,12 @@ public class DeviceDialogAdapter extends RecyclerView.Adapter<DeviceDialogAdapte
                     cb.setPrimaryClip(ClipData.newPlainText("text", "http://" + device.getDevIP() + ":" + device.getDevPort()));
                     break;
                 case 3: {
-                    String text = "设备名称: " + device.getDevName() + "\n";
-                    text += "设备电量: " + device.getBatteryLevel() + "\n";
-                    text += "是否在充电: " + (device.getChargeStatus() == 1 ? "是" : "否") + "\n";
-                    text += "设备IP: " + device.getDevIP() + "\n";
-                    text += "网页地址: " + "http://" + device.getDevIP() + ":" + device.getDevPort();
+                    String text = context.getString(R.string.dev_name_label) + device.getDevName() + "\n";
+                    text += context.getString(R.string.dev_battery_label) + device.getBatteryLevel() + "\n";
+                    text += context.getString(R.string.dev_charging_label)
+                            + context.getString(device.getChargeStatus() == 1 ? R.string.yes : R.string.no) + "\n";
+                    text += context.getString(R.string.dev_ip_label) + device.getDevIP() + "\n";
+                    text += context.getString(R.string.dev_web_label) + "http://" + device.getDevIP() + ":" + device.getDevPort();
                     cb.setPrimaryClip(ClipData.newPlainText("text", text));
                 }
                 break;
@@ -82,6 +95,22 @@ public class DeviceDialogAdapter extends RecyclerView.Adapter<DeviceDialogAdapte
         });
         dialog.show();
         return true;
+    }
+
+    /**
+     * 直接对这个设备发起「查看并控制」请求，省掉再选一次设备。
+     * 真正的控制权仍在对方：对方不同意时这里只会提示被拒绝。
+     */
+    private void startControl(Device device) {
+        if (ScreenCastViewerActivity.isActive()) {
+            T.s(R.string.screen_cast_viewing_active);
+            return;
+        }
+        if (device.getDevIP() == null || device.getDevIP().isEmpty()) {
+            T.s(R.string.screen_cast_no_target);
+            return;
+        }
+        ScreenCastControlRequester.start(context, device);
     }
 
     static class ViewHolder extends RecyclerView.ViewHolder {

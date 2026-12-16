@@ -10,6 +10,7 @@ import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.fgsqw.lanshare.utils.LanguageUtils;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.dialog.InfoDialog;
 import com.fgsqw.lanshare.utils.CastAuth;
@@ -22,6 +23,13 @@ import com.fgsqw.lanshare.utils.CastAuth;
  * @version 1.0
  */
 public class ScreenCastControlRequestActivity extends Activity {
+
+    // 不走 BaseActivity，语言得自己接：见 LanguageUtils
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(LanguageUtils.wrap(newBase));
+    }
+
 
     private InfoDialog dialog;
     private boolean resolved;

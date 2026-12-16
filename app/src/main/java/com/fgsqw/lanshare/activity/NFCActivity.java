@@ -33,7 +33,7 @@ public class NFCActivity extends BaseActivity {
         // 获取NFC适配器
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         if (nfcAdapter == null) {
-            Toast.makeText(this, "设备不支持NFC", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.nfc_unsupported, Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -52,7 +52,7 @@ public class NFCActivity extends BaseActivity {
             // 从 ImageView 获取 Drawable
             android.graphics.drawable.Drawable drawable = imageView.getDrawable();
             if (drawable == null) {
-                Toast.makeText(this, "图片为空，无法传输", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.nfc_image_empty, Toast.LENGTH_SHORT).show();
                 return null;
             }
 
@@ -116,7 +116,7 @@ public class NFCActivity extends BaseActivity {
                         android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeByteArray(payload, 0, payload.length);
                         imageView.setImageBitmap(bitmap);
 
-                        Toast.makeText(this, "图片传输完成！", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.nfc_done, Toast.LENGTH_SHORT).show();
                     }
                 }
             }

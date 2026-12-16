@@ -52,6 +52,9 @@ public class ApkUpdateDialog extends BaseDialog implements ApkUpdateDialogAdapte
         recyclerView.setLayoutManager(layoutManager);
         recyclerView.setAdapter(adapter);
         appUpdateSelectAll.setOnCheckedChangeListener(this);
+        // 「全选」两个字原本只是标签，点它没有任何反应；让它替复选框代劳，点一下就切换
+        findViewById(R.id.app_update_select_all_label).setOnClickListener(
+                v -> appUpdateSelectAll.setChecked(!appUpdateSelectAll.isChecked()));
         appUpdateLayoutCancel.setOnClickListener(this);
         appUpdateLayoutConfirm.setOnClickListener(this);
     }

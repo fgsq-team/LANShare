@@ -1,5 +1,7 @@
 package com.fgsqw.lanshare.service;
 
+import com.fgsqw.lanshare.R;
+import com.fgsqw.lanshare.App;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -104,7 +106,7 @@ public class DrawSyncManager {
                     cleanup();
                     mainHandler.post(() -> {
                         if (connectionListener != null) {
-                            connectionListener.onConnectFailed(device, "对方拒绝了绘图同步请求");
+                            connectionListener.onConnectFailed(device, App.getResString(R.string.draw_sync_peer_refused));
                         }
                     });
                     return;
@@ -272,7 +274,7 @@ public class DrawSyncManager {
         Runnable callback = onDisconnectCallback;
         cleanup();
         mainHandler.post(() -> {
-            T.s("绘图设备连接已断开");
+            T.s(R.string.draw_device_disconnected);
             if (connectionListener != null && device != null) {
                 connectionListener.onDisconnected(device);
             }

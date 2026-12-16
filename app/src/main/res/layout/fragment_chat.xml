@@ -16,15 +16,36 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/chat_recy"
+        <!-- 消息列表 + 空态盖在同一块区域里，否则占位视图会挤掉列表高度 -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:clipToPadding="false"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
-            tools:ignore="NestedWeights" />
+            tools:ignore="NestedWeights">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/chat_recy"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp" />
+
+            <LinearLayout
+                android:id="@+id/chat_empty_layout"
+                style="@style/Widget.App.EmptyState">
+
+                <ImageView
+                    style="@style/Widget.App.EmptyStateIcon"
+                    app:srcCompat="@drawable/ic_empty_chat"
+                    app:tint="?attr/textTertiaryColor" />
+
+                <TextView
+                    style="@style/Widget.App.EmptyStateText"
+                    android:text="@string/empty_no_messages" />
+            </LinearLayout>
+
+        </FrameLayout>
 
         <!-- 输入区域 -->
         <LinearLayout
@@ -44,7 +65,6 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:foreground="?android:attr/selectableItemBackground"
                 android:gravity="center"
                 android:paddingStart="5dp"
                 android:paddingEnd="5dp">
@@ -54,6 +74,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/chip_background"
+                    android:foreground="?android:attr/selectableItemBackground"
                     android:clickable="true"
                     android:ellipsize="end"
                     android:focusable="true"
@@ -95,8 +116,8 @@
 
                 <ImageButton
                     android:id="@+id/chat_btn_send"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginStart="8dp"
                     android:background="@drawable/btn_send_circle_background"
                     android:contentDescription="@string/send"

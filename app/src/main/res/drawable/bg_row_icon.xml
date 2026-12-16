@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 条目左侧图标底衬：和顶栏 IP 胶囊同一组配色（colorPrimaryLight 上放 colorPrimary 图标）。
+     用 @color 而不是 ?attr：shape 里的主题属性引用在 4.4 上不解析。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/colorPrimaryLight" />
+    <corners android:radius="11dp" />
+</shape>

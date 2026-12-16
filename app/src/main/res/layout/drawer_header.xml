@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 抽屉顶部：本机设备名 + 版本号。
+     不写 IP：地址已经在顶栏那颗可点的胶囊里了，这里重复一遍只会让两处谁都可能不同步。
+     顶部留白只是兜底：DrawerLayout 把 insets 先给了内容层，NavigationView 收不到准确的状态栏高度，
+     所以真实值由 DataCenterActivity.applyDrawerHeaderInset() 直接查 status_bar_height 重设。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/toolbarBackground"
+    android:orientation="vertical"
+    android:paddingLeft="20dp"
+    android:paddingTop="28dp"
+    android:paddingRight="20dp">
+
+    <TextView
+        android:id="@+id/drawer_header_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:singleLine="true"
+        android:text="@string/app_name"
+        android:textColor="?attr/toolbarTextColor"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        tools:text="Xiaomi 2410DPN6CC" />
+
+    <TextView
+        android:id="@+id/drawer_header_version"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:singleLine="true"
+        android:text="@string/drawer_subtitle"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="12sp"
+        tools:text="v1.3.5_dev" />
+
+    <!-- 负边距抵消左右 20dp 内边距，让分割线通栏 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginLeft="-20dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginRight="-20dp"
+        android:background="?attr/dividerColor" />
+
+</LinearLayout>

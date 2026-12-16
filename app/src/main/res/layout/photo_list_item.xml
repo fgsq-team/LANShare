@@ -37,7 +37,8 @@
             android:paddingRight="8dp"
             android:paddingBottom="10dp"
             android:scaleType="centerCrop"
-            app:srcCompat="@drawable/ic_image_un_select"/>
+            android:contentDescription="@string/cd_select"
+app:srcCompat="@drawable/ic_image_un_select"/>
 
     <ImageView
             android:id="@+id/photo_item_gif"
@@ -45,6 +46,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="right|bottom"
             android:padding="3dp"
+            android:contentDescription="@string/cd_gif"
             app:srcCompat="@drawable/ic_gif"
             android:visibility="gone"/>
 

@@ -204,6 +204,7 @@ public class FragmentMediaList extends BaseFragment implements View.OnClickListe
             mMediaAdapter = new MediaAdapter(this, !selectMode.isChecked());
         }
         recyclerView.setAdapter(mMediaAdapter);
+        mMediaAdapter.bindEmptyView(recyclerView, view.findViewById(R.id.photo_empty_layout));
         mMediaAdapter.refresh();
         recyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -328,6 +329,7 @@ public class FragmentMediaList extends BaseFragment implements View.OnClickListe
             }
         });
         recyclerView.setAdapter(adapter);
+        adapter.bindEmptyView(recyclerView, view.findViewById(R.id.photo_empty_layout));
         recyclerView.scrollToPosition(posiition);
         sizImgTv.setText(getString(R.string.files) + "(" + mFolders.size() + ")");
         backImg.setVisibility(View.GONE);

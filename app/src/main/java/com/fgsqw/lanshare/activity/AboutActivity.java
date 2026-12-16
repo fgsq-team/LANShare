@@ -5,7 +5,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ImageView;
-import android.widget.RelativeLayout;
 import android.widget.TextView;
 import androidx.annotation.Nullable;
 import com.fgsqw.lanshare.App;
@@ -23,14 +22,14 @@ import com.fgsqw.lanshare.utils.mUtil;
 
 public class AboutActivity extends BaseActivity implements View.OnClickListener {
 
-    RelativeLayout aboutLayout;
-    RelativeLayout privacyLayout;
-    RelativeLayout groupLayout;
-    RelativeLayout aboutReward;
-    RelativeLayout aboutUpdateVersion;
-    RelativeLayout aboutOfficialWebsite;
-    RelativeLayout aboutGithub;
-    RelativeLayout aboutUploadLogs;
+    View aboutLayout;
+    View privacyLayout;
+    View groupLayout;
+    View aboutReward;
+    View aboutUpdateVersion;
+    View aboutOfficialWebsite;
+    View aboutGithub;
+    View aboutUploadLogs;
     ImageView exitImg;
     ImageView aboutLogo;
     TextView tvVersionName;
@@ -55,7 +54,10 @@ public class AboutActivity extends BaseActivity implements View.OnClickListener 
         aboutGithub = bind(R.id.about_github);
         aboutUploadLogs = bind(R.id.about_upload_logs);
         tvVersionName = bind(R.id.about_version_name);
-        exitImg = bind(R.id.about_exit_img);
+        exitImg = bind(R.id.page_toolbar_back);
+        // 共用顶栏 page_toolbar 的标题只能在这里给，include 覆盖不了子节点的 android:text
+        TextView toolbarTitle = bind(R.id.page_toolbar_title);
+        toolbarTitle.setText(R.string.about);
         TextView copyright = bind(R.id.about_copyright);
         copyright.setText(mUtil.addString("Copyright © 2021-2026 By FGSQ", "\n", "        All Rights Reserved"));
         tvVersionName.setText("V" + mUtil.getAppVersionName(this));
@@ -101,6 +103,7 @@ public class AboutActivity extends BaseActivity implements View.OnClickListener 
     public void showBuildInfo() {
         TextView textView = findViewById(R.id.about_build_name);
         textView.setText(mUtil.getBuildInfo(this));
+        textView.setVisibility(View.VISIBLE);
     }
 
     /**
@@ -109,7 +112,7 @@ public class AboutActivity extends BaseActivity implements View.OnClickListener 
      * @date 2024/4/28 16:25
      */
     public void uploadLogs() {
-        EditTextDialog dialog = new EditTextDialog(this, true, "输入问题说明(可选)", "", "输入问题说明(可选,最大300字符)");
+        EditTextDialog dialog = new EditTextDialog(this, true, getString(R.string.log_upload_title), "", getString(R.string.log_upload_hint));
         dialog.setMaxLen(300);
         dialog.setOnClickListener((ok, str) -> {
             if (ok) {
@@ -117,8 +120,8 @@ public class AboutActivity extends BaseActivity implements View.OnClickListener 
             }
         });
         dialog.show();
-        dialog.setLeftButtonText("取消");
-        dialog.setRightButtonText("上传");
+        dialog.setLeftButtonText(getString(R.string.cancel));
+        dialog.setRightButtonText(getString(R.string.upload));
     }
 
     @SuppressLint("NonConstantResourceId")
@@ -137,7 +140,7 @@ public class AboutActivity extends BaseActivity implements View.OnClickListener 
                 privacy();
             }
             break;
-            case R.id.about_exit_img: {
+            case R.id.page_toolbar_back: {
                 finish();
             }
             break;

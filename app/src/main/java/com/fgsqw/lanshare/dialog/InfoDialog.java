@@ -153,11 +153,12 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.info_dialog_enhanced);
 
-        // 设置弹窗宽度为屏幕宽度的 85%，避免弹窗过宽
         Window window = getWindow();
         if (window != null) {
             DisplayMetrics metrics = getContext().getResources().getDisplayMetrics();
-            int width = (int) (metrics.widthPixels * 0.85);
+            // info_dialog_enhanced 外层左右各吃掉 20+1dp，85% 宽时给到内容只剩 284dp：
+            // 二维码版面需要 272dp（16 + 240 + 16），右边几乎没余量，看上去就是被挤了一下
+            int width = (int) (metrics.widthPixels * (mode == MODE_CUSTOM_VIEW ? 0.95f : 0.85f));
             window.setLayout(
                     width,
                     ViewGroup.LayoutParams.WRAP_CONTENT);

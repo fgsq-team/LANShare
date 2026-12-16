@@ -10,6 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
+import com.fgsqw.lanshare.widget.EmptyAwareAdapter;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.fragment.child.FragmentMusic;
 import com.fgsqw.lanshare.pojo.message.MessageAudioContent;
@@ -20,7 +21,7 @@ import com.fgsqw.lanshare.utils.mUtil;
 import java.text.SimpleDateFormat;
 import java.util.List;
 
-public class MusicAdapter extends RecyclerView.Adapter<MusicAdapter.ViewHolder> {
+public class MusicAdapter extends EmptyAwareAdapter<MusicAdapter.ViewHolder> {
     @SuppressLint("SimpleDateFormat")
     private static final SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd hh:mm");
 

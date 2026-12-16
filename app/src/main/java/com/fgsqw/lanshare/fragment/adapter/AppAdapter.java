@@ -14,6 +14,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 import androidx.cardview.widget.CardView;
 import androidx.recyclerview.widget.RecyclerView;
+import com.fgsqw.lanshare.widget.EmptyAwareAdapter;
 
 import com.bumptech.glide.Glide;
 import com.fgsqw.lanshare.R;
@@ -24,7 +25,7 @@ import com.fgsqw.lanshare.utils.mUtil;
 
 import java.util.List;
 
-public class AppAdapter extends RecyclerView.Adapter<AppAdapter.ViewHolder> {
+public class AppAdapter extends EmptyAwareAdapter<AppAdapter.ViewHolder> {
     private final Context mContext;
     private final LayoutInflater mInflater;
     private final FragmentAppList fragmentAppList;

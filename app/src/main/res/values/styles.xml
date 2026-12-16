@@ -175,6 +175,108 @@
         <item name="android:textSize">12sp</item>
     </style>
 
+    <!-- 侧边栏条目：Subtitle2 的字号比默认 14sp 舒展一点，颜色交给 itemTextColor 走主题 -->
+    <style name="TextAppearance.App.DrawerItem" parent="TextAppearance.MaterialComponents.Subtitle2">
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <!-- 通用「分节标题 + 描边卡片 + 图标条目」样式，设置页和关于页共用。
+         分节标题和设置页原来的「通用设置」一致：主色、14sp、加粗。 -->
+    <style name="Widget.App.SectionTitle" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">4dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- 条目：图标底衬 + 文字 + 右侧箭头。高度靠 minHeight 撑开，不用固定 56dp，
+         否则两行文字的条目会顶到边框。 -->
+    <style name="Widget.App.ListRow" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">62dp</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:padding">16dp</item>
+        <item name="android:background">?android:attr/selectableItemBackground</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="Widget.App.ListRowIcon" parent="">
+        <item name="android:layout_width">34dp</item>
+        <item name="android:layout_height">34dp</item>
+        <item name="android:background">@drawable/bg_row_icon</item>
+    </style>
+
+    <!-- 图标着色写在布局的 app:tint 上：android:tint 需要 API 21，4.4 上会被忽略成纯黑 -->
+    <style name="Widget.App.ListRowGlyph" parent="">
+        <item name="android:layout_width">18dp</item>
+        <item name="android:layout_height">18dp</item>
+        <item name="android:layout_gravity">center</item>
+    </style>
+
+    <style name="Widget.App.ListRowText" parent="">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">14dp</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="Widget.App.ListRowTitle" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <style name="Widget.App.ListRowDesc" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:textColor">?android:attr/textColorSecondary</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="Widget.App.ListDivider" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:layout_marginStart">16dp</item>
+        <item name="android:layout_marginEnd">16dp</item>
+        <item name="android:background">?attr/dividerColor</item>
+    </style>
+
+    <!-- 列表空态占位：图标 + 一句说明，居中盖在列表区域上，由 EmptyAwareAdapter 切显隐 -->
+    <style name="Widget.App.EmptyState" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_gravity">center</item>
+        <item name="android:gravity">center_horizontal</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:paddingLeft">32dp</item>
+        <item name="android:paddingRight">32dp</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <style name="Widget.App.EmptyStateIcon" parent="">
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:contentDescription">@null</item>
+    </style>
+
+    <style name="Widget.App.EmptyStateText" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">10dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">?attr/textTertiaryColor</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
     <!-- Tab Text -->
     <style name="TextAppearance.App.Tab" parent="TextAppearance.MaterialComponents.Button">
         <item name="android:textSize">14sp</item>

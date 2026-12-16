@@ -38,15 +38,15 @@ public final class DateUtils {
         calendar.setTimeInMillis(timestamp);
         int hour = calendar.get(Calendar.HOUR_OF_DAY);
         if (hour >= 1 && hour < 6) {
-            return "凌晨";
+            return App.getResString(R.string.time_of_day_dawn);
         } else if (hour >= 6 && hour < 12) {
-            return "早上";
+            return App.getResString(R.string.time_of_day_morning);
         } else if (hour >= 12 && hour < 14) {
-            return "中午";
+            return App.getResString(R.string.time_of_day_noon);
         } else if (hour >= 14 && hour < 18) {
-            return "下午";
+            return App.getResString(R.string.time_of_day_afternoon);
         } else {
-            return "晚上";
+            return App.getResString(R.string.time_of_day_evening);
         }
     }
 

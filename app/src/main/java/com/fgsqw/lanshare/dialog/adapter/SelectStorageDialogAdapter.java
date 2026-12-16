@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
+import com.fgsqw.lanshare.widget.EmptyAwareAdapter;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -17,7 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 
-public class SelectStorageDialogAdapter extends RecyclerView.Adapter<SelectStorageDialogAdapter.ViewHolder> {
+public class SelectStorageDialogAdapter extends EmptyAwareAdapter<SelectStorageDialogAdapter.ViewHolder> {
 
     private List<StorageInfo> storageInfos = new ArrayList<>();
     private OnItemClickListener onItemClickListener;

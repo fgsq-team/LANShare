@@ -1,6 +1,7 @@
 package com.fgsqw.lanshare.base;
 
 import android.app.Activity;
+import android.content.Context;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,8 +14,10 @@ import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.config.PreConfig;
 import com.fgsqw.lanshare.dialog.InfoDialog;
+import com.fgsqw.lanshare.utils.LanguageUtils;
 import com.fgsqw.lanshare.utils.PrefUtil;
 
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,6 +32,16 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     // 翠绿主题模式值（与 SettingActivity 保持一致）
     private static final int THEME_MODE_EMERALD = 3;
+
+    /** 建这个界面时生效的语言，用来在 onResume 发现「用户在别处换了语言」后重建 */
+    private Locale createdLocale;
+
+    @Override
+    protected void attachBaseContext(Context newBase) {
+        Context wrapped = LanguageUtils.wrap(newBase);
+        createdLocale = LanguageUtils.currentLocale(wrapped);
+        super.attachBaseContext(wrapped);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,6 +74,10 @@ public abstract class BaseActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         sCurrentActivity = this;
+        // 在别的界面（或系统设置）里换了语言，栈里剩下的页面回到前台时自己重建
+        if (createdLocale != null && !createdLocale.equals(LanguageUtils.currentLocale(this))) {
+            recreate();
+        }
     }
 
     @Override
@@ -98,11 +115,11 @@ public abstract class BaseActivity extends AppCompatActivity {
                 return;
             }
             InfoDialog dialog = new InfoDialog(act);
-            dialog.setTitle("绘图同步请求");
-            dialog.setText("设备 \"" + deviceName + "\" 请求与您同步绘图，是否接受？");
+            dialog.setTitle(R.string.draw_sync_request_title);
+            dialog.setText(act.getString(R.string.draw_sync_request_message, deviceName));
             dialog.setCancelable(false);
-            dialog.setLeftButtonText("拒绝");
-            dialog.setRightButtonText("接受");
+            dialog.setLeftButtonText(act.getString(R.string.refuse));
+            dialog.setRightButtonText(act.getString(R.string.accept));
             dialog.setOnClickListener(agree -> {
                 result.set(agree);
                 latch.countDown();

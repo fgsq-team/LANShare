@@ -1,5 +1,6 @@
 package com.fgsqw.lanshare.utils;
 
+import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.toast.T;
 
 import java.io.File;
@@ -23,7 +24,7 @@ public class ZipUtils {
             }
             zipOutputSteam.closeEntry();
         } catch (Exception e) {
-            T.s("压缩文件失败");
+            T.s(R.string.zip_failed);
         }
     }
 

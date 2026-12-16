@@ -28,6 +28,7 @@
 
         <!-- 头像 -->
         <ImageView
+            android:contentDescription="@string/cd_avatar"
             android:id="@+id/chat_item_header"
             android:layout_width="42dp"
             android:layout_height="42dp"

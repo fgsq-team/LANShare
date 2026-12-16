@@ -21,6 +21,9 @@
     <string name="version">V0.0.1_beta</string>
     <string name="privacy">Privacy Statement</string>
     <string name="join_group">Join QQ Group</string>
+    <string name="reward_support">Buy me a coffee</string>
+    <string name="about_section_links">Downloads &amp; Updates</string>
+    <string name="about_section_feedback">Help &amp; Feedback</string>
     <string name="lan_not_device">No devices found in the local network</string>
     <string name="send_message_hint">Long press for clipboard</string>
     <string name="cancelled">Cancelled</string>
@@ -46,6 +49,36 @@
     <string name="screen_cast_menu">Cast menu</string>
     <string name="screen_cast_trust_this_device">Always allow this device from now on</string>
     <string name="screen_cast_notification_idle">Cast ended, screen-capture consent kept for a short while so the same device can reconnect without asking. Tap to stop for good.</string>
+    <string name="screen_cast_receiving">Connecting to the screen…</string>
+    <string name="screen_cast_waiting_permission">Waiting for the other device to allow casting…</string>
+    <string name="screen_cast_receiving_from">Viewing the screen of %1$s</string>
+    <string name="screen_cast_invite_channel">Cast invite</string>
+    <string name="screen_cast_invite_text">%1$s is casting to this device. Tap to watch.</string>
+    <string name="screen_cast_no_target">No online device can be cast to</string>
+    <string name="screen_cast_finished">Cast ended</string>
+    <string name="screen_cast_select_title">Choose a device to control</string>
+    <string name="screen_cast_connect_failed">Cast connection failed: </string>
+    <string name="screen_cast_viewing_active">You are already watching another screen, close it first</string>
+    <string name="screen_cast_touch_hint">Touch the picture to drive the other screen; it needs the accessibility service on that device</string>
+    <string name="screen_cast_control_need_accessibility">The other device has not enabled the accessibility service, so touch control is unavailable</string>
+    <string name="screen_cast_control_ready">The other device has the accessibility service on, touch control is ready</string>
+    <string name="screen_cast_loading">Opening the cast view…</string>
+    <string name="screen_cast_failed">Could not open the cast view. Check that both devices are on the same network.</string>
+    <string name="screen_control_cast_request_title">Let the other device control your screen?</string>
+    <string name="screen_control_cast_request_message">The other device is already viewing your screen and wants to control it. Injecting touch requires the accessibility service. Only turn this on for devices you trust, and you can stop it from the notification at any time.</string>
+    <string name="screen_control_cast_request_channel">Remote control request</string>
+    <string name="screen_control_cast_request_notification_title">A device wants to control your screen</string>
+    <string name="screen_control_cast_request_notification_text">Tap to enable the accessibility service so it can control this screen</string>
+    <string name="screen_cast_control_request_waiting">Waiting for the other device to allow casting…</string>
+    <string name="screen_cast_control_request_rejected">The other device declined the control request</string>
+    <string name="screen_cast_control_request_title">Let this device view and control your screen?</string>
+    <string name="screen_cast_control_request_message">Device "%1$s" wants to mirror your screen so it can watch and operate it remotely. If you allow it, your screen is sent there in real time, and when it starts touching, this device will prompt you to enable the accessibility service. Only allow devices you trust.</string>
+    <string name="screen_cast_control_request_unknown_device">Nearby device</string>
+    <string name="screen_cast_control_request_reject">Decline</string>
+    <string name="screen_cast_control_request_accept">Allow cast and control</string>
+    <string name="screen_cast_control_request_channel">Cast and control request</string>
+    <string name="screen_cast_control_request_notification_title">Cast and control request</string>
+    <string name="screen_cast_control_request_notification_text">Device "%1$s" wants to view and control this screen. Tap to allow or decline.</string>
     <string name="setting_cast_keep_alive">Cast consent keep-alive</string>
     <string name="setting_cast_keep_alive_hint">How long the system screen-capture consent stays alive after a cast ends. Within that window the same device reconnects without another prompt; after it expires, or after you tap stop in the notification, consent is required again.</string>
     <string name="cast_keep_alive_off">Never keep (ask every time)</string>
@@ -111,8 +144,8 @@
     <string name="save_to_gallery_detail">Enable to directly add received media files to the gallery</string>
     <string name="web_qr_code">Web QR Code</string>
     <string name="scan_to_connect">Scan to connect</string>
-    <string name="device_qr_code_info">Long press to copy address, devices need to scan the QR code in the same LAN to
-        take effect
+    <string name="device_qr_code_info">Long press the code or the address to copy it. Both devices must be on the same
+        network
     </string>
     <string name="search">Search</string>
     <string name="enter_search_content">Please enter search content</string>
@@ -154,6 +187,7 @@
         notification
     </string>
     <string name="web_client_management">Web Client Management</string>
+    <string name="setting_web_client_manager_desc">Connected web clients and access tokens</string>
     <string name="message_notification">New Message Notification</string>
     <string name="message_notification_detail">
         Send a notification when a message is received. For global notifications, go to the app\'s notification settings
@@ -208,6 +242,42 @@
     <string name="file_deletion_is_irreversible">File deletion is irreversible. Do you want to continue with the
         selected files?
     </string>
+    <string name="delete_file">Delete file</string>
+    <string name="delete_file_notice">%1$s\n%2$s\n\nDeleting removes %3$s from this device permanently and deletes this
+        message as well. Only this device is affected; the copy on the other device stays.
+    </string>
+    <string name="delete_folder_contents">the folder and everything inside it</string>
+    <string name="delete_single_file">this file</string>
+    <string name="delete_file_done">File and message deleted</string>
+    <string name="this_message_has_no_local_file">This message has no local file to delete</string>
+    <string name="drawer_title">Tools</string>
+    <string name="drawer_group_remote">Remote control</string>
+    <string name="drawer_group_files">File tools</string>
+    <string name="drawer_group_other">General</string>
+    <string name="remote_drawing">Remote drawing</string>
+    <string name="sort_file_type">File sort order</string>
+    <string name="search_file_types">Search file categories</string>
+    <string name="update_apps_from_other_device">Get app updates from another device</string>
+    <string name="exit_app_confirm">Exiting stops the background service and interrupts transfers in progress. Exit anyway?</string>
+    <string name="screen_cast_to_device">Control device</string>
+    <string name="device_actions">Device actions</string>
+    <string name="ip_not_ready">No IP address</string>
+    <string name="ip_not_ready_hint">The local network address is not available yet. It appears once you join a Wi-Fi or hotspot</string>
+    <string name="setting_cat_general">General</string>
+    <string name="setting_cat_general_desc">Device name, theme, notifications and UI</string>
+    <string name="setting_cat_network">Network &amp; transfer</string>
+    <string name="setting_cat_network_desc">Ports, encryption and web service</string>
+    <string name="setting_cat_cast">Screen cast &amp; control</string>
+    <string name="setting_cat_cast_desc">Auth keep-alive, trusted devices, remote keyboard</string>
+    <string name="setting_cat_media">Media</string>
+    <string name="setting_cat_media_desc">Gallery, player and media sync</string>
+    <string name="setting_cat_file">Files</string>
+    <string name="setting_cat_file_desc">Save paths, category saving and hidden files</string>
+    <string name="setting_cat_broadcast">Broadcast &amp; sync</string>
+    <string name="setting_cat_broadcast_desc">Broadcast messages, sync and mute</string>
+    <string name="setting_cat_share">Sharing</string>
+    <string name="setting_cat_share_desc">Web clients, media sharing and courses</string>
+    <string name="drawer_subtitle">LAN sharing</string>
     <string name="Input_cannot_be_empty">Input cannot be empty</string>
     <string name="all_devices">All devices</string>
     <string name="text_length_max_700">Clipboard character length cannot exceed 700</string>
@@ -225,6 +295,10 @@
 
     <string name="receive_file">Receive File</string>
     <string name="copied_to_clipboard">Copied to Clipboard</string>
+    <string name="title_scan_code">Scan</string>
+    <string name="scan_hint">Place a QR code inside the frame</string>
+    <string name="cd_torch">Flash</string>
+    <string name="cd_qr_code">Connection QR code</string>
     <string name="please_select_file">Please Select a File</string>
     <string name="backup_successful">Backup Successful</string>
     <string name="backup_failed">Backup Failed</string>
@@ -358,6 +432,7 @@
     <string name="backup">Backup</string>
     <string name="unique_id">Unique ID</string>
     <string name="media_sharing_amnagement">Media Sharing Management</string>
+    <string name="setting_media_client_manager_desc">Devices added to media sharing</string>
     <string name="media_sync_task_already_exists">Sync task for this device already exists, old records will be
         overwritten
     </string>
@@ -384,6 +459,7 @@
     <string name="select_need_update_apps">Select apps that need to be updated</string>
 
     <string name="theme_setting">Theme Setting</string>
+    <string name="setting_language">Language</string>
     <string name="theme_setting_detail">Theme Setting Details</string>
     <string name="light_theme">Light Theme</string>
     <string name="dark_theme">Dark Theme</string>
@@ -427,4 +503,147 @@
     <string name="kb_enable_ime">Enable remote keyboard</string>
     <string name="kb_switch_ime">Choose keyboard</string>
 
+    <!-- 列表空态占位文案 -->
+    <string name="empty_no_messages">No messages yet</string>
+    <string name="empty_no_files">This folder is empty</string>
+    <string name="empty_no_media">No photos or videos</string>
+    <string name="empty_no_apps">No apps available to send</string>
+    <string name="empty_no_search">Nothing matches your search</string>
+    <string name="empty_no_storage">No accessible storage</string>
+    <string name="empty_no_music">No music files</string>
+
+    <!-- 纯图标控件的无障碍描述 -->
+    <string name="cd_back">Back</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_avatar">Avatar</string>
+    <string name="cd_device_type">Device type</string>
+    <string name="cd_battery">Battery level</string>
+    <string name="cd_file_icon">File type</string>
+    <string name="cd_folder_icon">Folder</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_next_track">Next track</string>
+    <string name="cd_prev_track">Previous track</string>
+    <string name="cd_tab_record">History</string>
+    <string name="cd_tab_files">Files</string>
+    <string name="cd_tab_send">Send</string>
+    <string name="cd_more">More actions</string>
+    <string name="cd_selected">Selected</string>
+    <string name="cd_select">Select</string>
+
+    <string name="cd_app_icon">App icon</string>
+    <string name="cd_gif">Animated image</string>
+    <string name="cd_photo_thumb">Photo thumbnail</string>
+    <!-- Settings search -->
+    <string name="setting_search_hint">Search settings</string>
+    <string name="setting_search_clear">Clear search</string>
+    <string name="setting_search_no_result">No matching settings</string>
+    <string name="setting_search_results">%1$d matching settings</string>
+
+    <!-- 从代码和布局里抽出来的中文，配合语言切换一起补上英文 -->
+    <string name="select_multi_count">%1$d selected</string>
+    <string name="unselect_all">Deselect all</string>
+    <string name="default_send_to">Data will be sent to %1$s by default</string>
+    <string name="search_file_category">Search file categories</string>
+    <string name="sort_mode_title">Choose a sort order</string>
+    <string name="select_sync_device">Choose devices to sync</string>
+    <string name="search_file">Search files</string>
+    <string name="search_file_hint">Enter a keyword</string>
+    <string name="open_file_failed">Could not open %1$s</string>
+    <string name="receive_interrupted">Receiving %1$s was interrupted</string>
+    <string name="send_file_missing">Cannot send: %1$s does not exist</string>
+    <string name="send_interrupted">Sending %1$s was interrupted</string>
+    <string name="app_list_empty">The app list is empty</string>
+    <string name="update_not_found">No update found on %1$s</string>
+    <string name="update_found_count">Found %2$d updates on %1$s</string>
+    <string name="unsupported_version">Unsupported protocol version</string>
+    <string name="recv_success">Received</string>
+    <string name="recv_failed">Receive failed</string>
+    <string name="draw_sync_request_title">Drawing sync request</string>
+    <string name="draw_sync_request_message">Device \"%1$s\" wants to sync drawings with you. Accept?</string>
+    <string name="accept">Accept</string>
+    <string name="refuse">Decline</string>
+    <string name="draw_sync_peer_refused">The other device declined the drawing sync</string>
+    <string name="draw_device_disconnected">Drawing device disconnected</string>
+    <string name="cast_running_stop_first">A cast is running, stop it first</string>
+    <string name="local_device_info_failed">Could not read this device\u0027s info</string>
+    <string name="upload">Upload</string>
+    <string name="upload_success">Upload succeeded</string>
+    <string name="upload_failed">Upload failed</string>
+    <string name="zip_failed">Failed to compress the file</string>
+    <string name="storage_internal">Internal storage</string>
+    <string name="storage_external">External storage</string>
+    <string name="notif_channel_name">LANShare message notifications</string>
+    <string name="file_info_title">File info</string>
+    <string name="file_name_label">"Name: "</string>
+    <string name="file_path_label">"Path: "</string>
+    <string name="file_size_label">"Size: "</string>
+    <string name="file_mtime_label">"Modified: "</string>
+    <string name="color_hue">Hue</string>
+    <string name="color_saturation">Saturation</string>
+    <string name="color_brightness">Brightness</string>
+    <string name="reward_title">Thank you for your support</string>
+    <string name="reward_tip">Long press to save the QR code. You can leave your nickname with a donation, and a supporter list will be added later.</string>
+    <string name="wechat">WeChat</string>
+    <string name="alipay">Alipay</string>
+    <string name="cd_wechat_qrcode">WeChat QR code</string>
+    <string name="cd_alipay_qrcode">Alipay QR code</string>
+    <string name="qr_saved_to">"%1$s QR code saved to %2$s"</string>
+    <string name="save_failed_retry">Could not save, please try again</string>
+    <string name="app_update_request_title">App update request</string>
+    <string name="app_update_request_message">Let %1$s apply these %2$d app updates?</string>
+    <string name="share_resend_unsupported">Files shared in from other apps cannot be resent</string>
+    <string name="message_too_long">A message cannot be longer than 700 characters</string>
+    <string name="nfc_unsupported">This device does not support NFC</string>
+    <string name="nfc_image_empty">There is no image to send</string>
+    <string name="nfc_done">Image sent over NFC</string>
+    <string name="nfc_send_image_desc">Send this image over NFC</string>
+    <string name="time_of_day_dawn">early morning</string>
+    <string name="time_of_day_morning">morning</string>
+    <string name="time_of_day_noon">noon</string>
+    <string name="time_of_day_afternoon">afternoon</string>
+    <string name="time_of_day_evening">evening</string>
+    <string name="date_pattern_month_day">MMM d, HH:mm</string>
+    <string name="date_pattern_full">MMM d, yyyy, HH:mm</string>
+    <string name="loc_realtime_info">Live location:\n</string>
+    <string name="loc_longitude">"Longitude: "</string>
+    <string name="loc_latitude">\nLatitude: </string>
+    <string name="loc_altitude">\nAltitude: </string>
+    <string name="loc_speed">\nSpeed: </string>
+    <string name="mouse_pad_info">Cursor: (%1$.0f, %2$.0f)  Screen: %3$dx%4$d</string>
+    <string name="open_media_internal_desc">Open media files with the built-in player</string>
+
+    <!-- 设置、设备操作、传输状态这些散在代码里的文案 -->
+    <string name="sort_name">Sort by name</string>
+    <string name="sort_size">Sort by size</string>
+    <string name="sort_time">Sort by time</string>
+    <string name="sort_name_desc">Name descending</string>
+    <string name="sort_size_desc">Size descending</string>
+    <string name="sort_time_desc">Time descending</string>
+    <string name="copy_ip">Copy IP</string>
+    <string name="copy_dev_name">Copy device name</string>
+    <string name="copy_web_addr">Copy web address</string>
+    <string name="copy_all">Copy everything</string>
+    <string name="dev_name_label">"Device name: "</string>
+    <string name="dev_battery_label">"Battery: "</string>
+    <string name="dev_charging_label">"Charging: "</string>
+    <string name="dev_ip_label">"IP address: "</string>
+    <string name="dev_web_label">"Web address: "</string>
+    <string name="yes">Yes</string>
+    <string name="no">No</string>
+    <string name="state_incomplete">Incomplete</string>
+    <string name="state_file_deleted">File deleted</string>
+    <string name="send_success">Sent</string>
+    <string name="send_failed">Send failed</string>
+    <string name="select_text">Select text</string>
+    <string name="unselect_text">Deselect text</string>
+    <string name="cast_peer_ended">The other device ended the cast</string>
+    <string name="cast_video_decoder_failed">Failed to create the video decoder: %1$s</string>
+    <string name="cast_video_decode_failed">Video decoding failed: %1$s</string>
+    <string name="cast_audio_decoder_failed">Failed to create the audio decoder: %1$s</string>
+    <string name="cast_audio_decode_failed">Audio decoding failed: %1$s</string>
+    <string name="loc_bearing">"\nBearing: "</string>
+    <string name="loc_local_time">"\nLocal time: "</string>
+    <string name="log_upload_title">Describe the issue (optional)</string>
+    <string name="log_upload_hint">Optional, up to 300 characters</string>
 </resources>

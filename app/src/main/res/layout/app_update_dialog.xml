@@ -48,7 +48,15 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/select_all"
-                        android:textColor="#FF000000"
+                        android:id="@+id/app_update_select_all_label"
+                        android:background="?android:attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:paddingTop="10dp"
+                        android:paddingBottom="10dp"
+                        android:paddingEnd="6dp"
+                        android:paddingRight="6dp"
+                        android:textColor="?android:attr/textColorPrimary"
                         android:textSize="14sp"/>
                 <CheckBox
                         android:scaleX="0.9"

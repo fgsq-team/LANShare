@@ -1,66 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 二维码内容块，两个地方共用：DeviceQrCodeActivity 整页（activity_device_qrcode 里 include）
+     和 DataCenterActivity 长按 IP 弹出的 InfoDialog。所以这里不放顶栏，顶栏只属于整页。
+     二维码固定 240dp 见方，位图按屏幕密度生成，避免在高分屏上被拉糊。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/qr_layout"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-
-    android:fitsSystemWindows="true"
-    android:gravity="center_horizontal"
+    android:layout_height="wrap_content"
+    android:gravity="center"
     android:orientation="vertical"
-    android:padding="16dp"
-    tools:ignore="UseCompoundDrawables">
-
-    <!-- 标题 -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="@string/web_qr_code"
-        android:textColor="?attr/toolbarTextColor"
-        android:textSize="20sp"
-        android:textStyle="bold" />
+    android:padding="16dp">
 
     <!-- 副标题 -->
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
         android:text="@string/scan_to_connect"
-        android:textColor="?attr/android:textColorSecondary"
+        android:textColor="?android:attr/textColorSecondary"
         android:textSize="13sp" />
 
     <!-- 二维码卡片 -->
-    <androidx.cardview.widget.CardView
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        app:cardBackgroundColor="@color/surfaceColor"
+        android:layout_marginTop="16dp"
+        app:cardBackgroundColor="?attr/colorSurface"
         app:cardCornerRadius="16dp"
-        app:cardElevation="0dp">
+        app:cardElevation="0dp"
+        app:strokeColor="?attr/dividerColor"
+        app:strokeWidth="1dp">
 
         <ImageView
             android:id="@+id/qr_code"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:adjustViewBounds="true"
-            android:maxWidth="200dp"
-            android:maxHeight="200dp"
-            android:padding="12dp"
+            android:layout_width="240dp"
+            android:layout_height="240dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:clickable="true"
+            android:contentDescription="@string/cd_qr_code"
+            android:focusable="true"
+            android:longClickable="true"
+            android:padding="14dp"
             android:scaleType="fitCenter" />
 
-    </androidx.cardview.widget.CardView>
+    </com.google.android.material.card.MaterialCardView>
 
     <!-- IP 地址 -->
     <TextView
         android:id="@+id/qr_tv_ip_address"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="12dp"
+        android:background="?android:attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
         android:fontFamily="monospace"
+        android:longClickable="true"
+        android:paddingLeft="10dp"
+        android:paddingTop="6dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="6dp"
         android:textColor="?attr/colorPrimary"
-        android:textSize="13sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
     <!-- IPv6 开关 -->
@@ -68,15 +68,15 @@
         android:id="@+id/qr_ipv6"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="6dp"
         android:text="@string/ipv6_connection"
-        android:textColor="?attr/android:textColorSecondary"
+        android:textColor="?android:attr/textColorSecondary"
         android:textSize="13sp" />
 
     <!-- 提示信息 -->
     <TextView
         android:id="@+id/qr_tv_info"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:gravity="center"
@@ -84,7 +84,25 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:text="@string/device_qr_code_info"
-        android:textColor="?attr/android:textColorSecondary"
+        android:textColor="?android:attr/textColorSecondary"
         android:textSize="12sp" />
+
+    <!-- 关闭按钮只在 DataCenterActivity 的弹窗里出现（默认隐藏，那边显式置 VISIBLE）；
+         DeviceQrCodeActivity 是整页，有自己的顶栏返回，不需要它。
+         配色交给 materialButtonStyle（Widget.App.Button）走主题强调色，这里只收尺寸 -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/qr_close_button"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:minHeight="0dp"
+        android:paddingLeft="20dp"
+        android:paddingTop="8dp"
+        android:paddingRight="20dp"
+        android:paddingBottom="8dp"
+        android:text="@string/close"
+        android:textSize="14sp"
+        android:visibility="gone"
+        app:cornerRadius="10dp" />
 
 </LinearLayout>

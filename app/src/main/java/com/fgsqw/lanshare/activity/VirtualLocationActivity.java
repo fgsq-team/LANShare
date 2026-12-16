@@ -115,18 +115,18 @@ public class VirtualLocationActivity extends FragmentActivity {
     private String updata(Location location) {
         if (location != null) {
             StringBuilder sb = new StringBuilder();
-            sb.append("实时的位置信息:\n");
-            sb.append("经度:");
+            sb.append(getString(R.string.loc_realtime_info));
+            sb.append(getString(R.string.loc_longitude));
             sb.append(location.getLongitude());
-            sb.append("\n纬度:");
+            sb.append(getString(R.string.loc_latitude));
             sb.append(location.getLatitude());
-            sb.append("\n高度:");
+            sb.append(getString(R.string.loc_altitude));
             sb.append(location.getAltitude());
-            sb.append("\n速度：");
+            sb.append(getString(R.string.loc_speed));
             sb.append(location.getSpeed());
-            sb.append("\n方向：");
+            sb.append(getString(R.string.loc_bearing));
             sb.append(location.getBearing());
-            sb.append("\n当地时间：");
+            sb.append(getString(R.string.loc_local_time));
             sb.append(location.getTime());
             return sb.toString();
         }

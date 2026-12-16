@@ -43,9 +43,9 @@ public class WebClientManagerActivity extends BaseActivity implements View.OnCli
         setContentView(R.layout.activity_web_manager);
         tokenDBUtil = new TokenDBUtil(this);
         recyclerView = bind(R.id.web_manager_recy);
-        webManagerExitImg = bind(R.id.web_manager_exit_img);
+        webManagerExitImg = bind(R.id.page_toolbar_back);
         addButton = bind(R.id.web_manager_add_button);
-        webManagerTitle = bind(R.id.web_manager_title);
+        webManagerTitle = bind(R.id.page_toolbar_title);
         emptyLayout = bind(R.id.web_manager_empty_layout);
         emptyText = bind(R.id.web_manager_empty_text);
         itemList = generateItemList();
@@ -75,7 +75,7 @@ public class WebClientManagerActivity extends BaseActivity implements View.OnCli
 
     @Override
     public void onClick(View v) {
-        if (v.getId() == R.id.web_manager_exit_img) {
+        if (v.getId() == R.id.page_toolbar_back) {
             finish();
         } else if (v.getId() == R.id.web_manager_add_button) {
             EditTextDialog editTextDialog = new EditTextDialog(this, false, getString(R.string.please_enter_an_ip_address), "");

@@ -4,6 +4,10 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.*;
 import android.graphics.Bitmap;
+import android.graphics.drawable.Drawable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.net.ConnectivityManager;
 import android.net.IpConfiguration;
 import android.net.LinkProperties;
@@ -11,15 +15,20 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.*;
+import android.util.TypedValue;
 import android.view.*;
 import android.widget.*;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.view.GravityCompat;
+import androidx.core.graphics.drawable.DrawableCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
+import com.google.android.material.navigation.NavigationView;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
@@ -78,6 +87,11 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
     private TextView mainIp;
     private TextView mainName;
     private Switch webSwitch;
+    // 侧边功能抽屉
+    private DrawerLayout mainDrawerLayout;
+    private NavigationView mainNavDrawer;
+    private TextView drawerHeaderName;
+    private TextView drawerHeaderVersion;
     // 记录
     private ImageView imgRecord;
     private TextView tvRecord;
@@ -89,7 +103,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
     private boolean isMenuVisible = false;
     // 发送
     private LinearLayout bottomSend;
-    private ImageView imgSend;
     // 底部导航
     private LinearLayout bottomLayout;
     private LinearLayout bottomBottomMenu;
@@ -119,7 +132,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
     };
 
     private String ip;
-    private int checkCount = 0;
     private int whichFragmentIndex = -1;
     private boolean showSortFileMenu = false;
     private boolean showSearchFileTypes = false;
@@ -261,8 +273,14 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
     }
 
     public void updateIP(String ip) {
-        mainIp.setText(ip);
         this.ip = ip;
+        boolean hasAddress = !StringUtils.isEmpty(ip);
+        // 没拿到地址时不再隐藏气泡，而是换成灰色占位文案：顶栏两行的整体高度保持不变，
+        // 地址到达时不会出现「应用名往上顶一下」的跳动。占位态不能弹二维码，点击/长按在各自分支里拦掉。
+        mainIp.setText(hasAddress ? ip : getString(R.string.ip_not_ready));
+        mainIp.setBackgroundResource(hasAddress ? R.drawable.chip_background : R.drawable.chip_background_muted);
+        mainIp.setTextColor(themeColor(hasAddress ? R.attr.colorPrimary : R.attr.itemTextColor));
+        mainIp.setVisibility(View.VISIBLE);
     }
 
     @Override
@@ -341,6 +359,8 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         webSwitch.setOnCheckedChangeListener(null);
         webSwitch.setChecked(Config.WEB_SERVICE);
         webSwitch.setOnCheckedChangeListener(this);
+        // 设备名在设置里可以改，回到主页要同步到抽屉头
+        refreshDrawerHeader();
        /* if (tcpPort != Config.FILE_SERVER_PORT || udpPort != Config.UDP_PORT) {
             showExitDialog();
         }*/
@@ -363,7 +383,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         webSwitch = bind(R.id.main_web_switch);
 
         bottomSend = bind(R.id.bottom_send);
-        imgSend = bind(R.id.img_send);
 
         bottomFiles = bind(R.id.bottom_files);
         imgFiles = bind(R.id.img_files);
@@ -388,8 +407,8 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         bottomRecord.requestFocus();
         mainToobar = bind(R.id.main_toolbar);
         setSupportActionBar(mainToobar);
+        initDrawer();
 
-//        mainToobar.inflateMenu(R.menu.toolbar_menu);
         mainToobar.setOnMenuItemClickListener(this);
         bottomRecord.setOnClickListener(this);
         bottomSend.setOnClickListener(this);
@@ -404,6 +423,159 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         bottomDeleteMessageImage.setOnClickListener(this);
         bottomDeleteCancel.setOnClickListener(this);
         bottomDeleteSelectAll.setOnClickListener(this);
+    }
+
+    /**
+     * 侧边栏：功能入口从右上角溢出菜单搬到这里，顶部只留返回按钮。
+     * 菜单项 id 沿用 toolbar_menu，点击直接交给 onMenuItemClick 复用原分派。
+     */
+    private void initDrawer() {
+        mainDrawerLayout = bind(R.id.main_drawer_layout);
+        mainNavDrawer = bind(R.id.main_nav_drawer);
+        if (mainDrawerLayout == null || mainNavDrawer == null) {
+            return;
+        }
+        View header = mainNavDrawer.getHeaderView(0);
+        drawerHeaderName = header.findViewById(R.id.drawer_header_name);
+        drawerHeaderVersion = header.findViewById(R.id.drawer_header_version);
+        applyDrawerHeaderInset(header);
+        setDrawerIcons();
+        markDestructiveItem();
+        mainNavDrawer.setNavigationItemSelectedListener(menuItem -> {
+            boolean handled = onMenuItemClick(menuItem);
+            mainDrawerLayout.closeDrawer(GravityCompat.START);
+            return handled;
+        });
+        // 矢量图标不能在 XML 上声明, Android 4.4 会走框架资源解析导致 inflate 崩溃, 这里用 AppCompat 加载
+        Drawable menuIcon = AppCompatResources.getDrawable(this, R.drawable.ic_menu);
+        if (menuIcon != null) {
+            menuIcon.mutate();
+            // setColorFilter(int) 是 API 26，minSdk 14 上会 NoSuchMethodError，走 DrawableCompat 全版本可用
+            DrawableCompat.setTint(menuIcon, themeColor(R.attr.toolbarTextColor));
+            mainToobar.setNavigationIcon(menuIcon);
+        }
+        mainToobar.setNavigationContentDescription(R.string.drawer_title);
+        mainToobar.setNavigationOnClickListener(v -> mainDrawerLayout.openDrawer(GravityCompat.START));
+        syncDrawerItems();
+        refreshDrawerHeader();
+    }
+
+    /**
+     * 抽屉头让出状态栏高度。DrawerLayout 会先把 insets 交给内容层，NavigationView 这边
+     * 拿到的常常是 0，XML 里写死的 paddingTop 在刘海屏上直接被状态栏盖住，所以直接查系统尺寸。
+     */
+    private void applyDrawerHeaderInset(View header) {
+        int statusBarHeight = 0;
+        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (resId > 0) {
+            statusBarHeight = getResources().getDimensionPixelSize(resId);
+        }
+        int side = dp2px(20);
+        header.setPadding(side, statusBarHeight + dp2px(12), side, 0);
+    }
+
+    private int dp2px(float dp) {
+        return (int) (dp * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    /**
+     * 抽屉条目图标。菜单 XML 里不能写 android:icon（Android 4.4 解析矢量图会崩），
+     * 这里用 AppCompat 加载后塞进去，颜色交给 app:itemIconTint 走主题。
+     */
+    private void setDrawerIcons() {
+        Menu menu = mainNavDrawer.getMenu();
+        setDrawerIcon(menu, R.id.menu_screen_cast, R.drawable.ic_drawer_cast);
+        setDrawerIcon(menu, R.id.menu_cast_to_device, R.drawable.ic_drawer_phone);
+        setDrawerIcon(menu, R.id.menu_drawing, R.drawable.ic_drawer_draw);
+        setDrawerIcon(menu, R.id.menu_sort_file_type, R.drawable.ic_drawer_sort);
+        setDrawerIcon(menu, R.id.menu_search_file_types, R.drawable.ic_drawer_search);
+        setDrawerIcon(menu, R.id.menu_update_apps, R.drawable.ic_drawer_download);
+        setDrawerIcon(menu, R.id.menu_delete_message, R.drawable.baseline_delete_black_48);
+        setDrawerIcon(menu, R.id.menu_setting, R.drawable.ic_setting);
+        setDrawerIcon(menu, R.id.menu_about, R.drawable.ic_drawer_info);
+        setDrawerIcon(menu, R.id.menu_exit, R.drawable.ic_drawer_exit);
+    }
+
+    private void setDrawerIcon(Menu menu, int itemId, int drawableId) {
+        MenuItem item = menu.findItem(itemId);
+        if (item != null) {
+            item.setIcon(AppCompatResources.getDrawable(this, drawableId));
+        }
+    }
+
+    /**
+     * 取当前主题里的颜色属性。样式可能写成 @color/x 引用，也可能写成 #RRGGBB 字面量，两种都要兼容
+     */
+    private int themeColor(int attrRes) {
+        TypedValue typedValue = new TypedValue();
+        if (getTheme().resolveAttribute(attrRes, typedValue, true)) {
+            return typedValue.resourceId != 0
+                    ? getResources().getColor(typedValue.resourceId) : typedValue.data;
+        }
+        return 0xFF000000;
+    }
+
+    /**
+     * 三个和文件页签绑定的入口，可见性以前靠溢出菜单重建才生效，现在直接同步到抽屉
+     */
+    private void syncDrawerItems() {
+        if (mainNavDrawer == null) {
+            return;
+        }
+        Menu menu = mainNavDrawer.getMenu();
+        MenuItem sort = menu.findItem(R.id.menu_sort_file_type);
+        MenuItem search = menu.findItem(R.id.menu_search_file_types);
+        MenuItem update = menu.findItem(R.id.menu_update_apps);
+        if (sort != null) {
+            sort.setVisible(showSortFileMenu);
+        }
+        if (search != null) {
+            search.setVisible(showSearchFileTypes);
+        }
+        if (update != null) {
+            update.setVisible(showUpdateApps);
+        }
+    }
+
+    /**
+     * 抽屉顶部显示的是本机在局域网里的名字（设置里可改），和别的设备看到的保持一致。
+     * 地址不在这里重复，顶栏那颗胶囊已经是它的入口。
+     */
+    private void refreshDrawerHeader() {
+        if (drawerHeaderName == null) {
+            return;
+        }
+        String name = Config.USER_NAME;
+        if (name == null || name.trim().isEmpty()) {
+            name = android.os.Build.MODEL;
+        }
+        drawerHeaderName.setText(name);
+        String version = mUtil.getAppVersionName(this);
+        drawerHeaderVersion.setText(StringUtils.isEmpty(version) ? getString(R.string.drawer_subtitle) : "v" + version);
+    }
+
+    /**
+     * 退出会 stopService 打断传输，文案标红和其余入口区分开
+     */
+    private void markDestructiveItem() {
+        MenuItem exit = mainNavDrawer.getMenu().findItem(R.id.menu_exit);
+        if (exit == null) {
+            return;
+        }
+        SpannableString title = new SpannableString(getString(R.string.exit));
+        title.setSpan(new ForegroundColorSpan(themeColor(R.attr.errorTextColor)),
+                0, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        exit.setTitle(title);
+    }
+
+    public boolean isDrawerOpen() {
+        return mainDrawerLayout != null && mainDrawerLayout.isDrawerOpen(GravityCompat.START);
+    }
+
+    public void closeDrawer() {
+        if (isDrawerOpen()) {
+            mainDrawerLayout.closeDrawer(GravityCompat.START);
+        }
     }
 
 
@@ -509,6 +681,10 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
             }
             case R.id.main_ip:
             case R.id.qr_code: {
+                if (StringUtils.isEmpty(ip)) {
+                    T.s(R.string.ip_not_ready_hint);
+                    break;
+                }
                 ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 cb.setPrimaryClip(ClipData.newPlainText("text", ip));
                 T.s((R.string.copied_to_clipboard));
@@ -539,16 +715,6 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
     public void onClick(View v) {
         switch (v.getId()) {
             case R.id.bottom_record: {
-                checkCount++;
-                if (checkCount == 3) {
-                    T.s("再点击两次唤出菜单");
-                } else if (checkCount == 5) {
-                    checkCount = 0;
-                    PopupMenu popupMenu = new PopupMenu(this, v);
-                    popupMenu.getMenuInflater().inflate(R.menu.toolbar_menu, popupMenu.getMenu());
-                    popupMenu.setOnMenuItemClickListener(this::onMenuItemClick);
-                    popupMenu.show();
-                }
                 switchFragment(0);
                 showSortFileMenu_backup = showSearchFileTypes;
                 showSearchFileTypes_backup = showSortFileMenu;
@@ -556,10 +722,10 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 showSearchFileTypes = false;
                 showSortFileMenu = false;
                 showUpdateApps = false;
+                syncDrawerItems();
                 break;
             }
             case R.id.bottom_send: {
-                checkCount = 0;
                 if (fileSelects.isEmpty()) {
                     T.s(R.string.please_select_file);
                     return;
@@ -568,11 +734,11 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 break;
             }
             case R.id.bottom_files: {
-                checkCount = 0;
                 switchFragment(1);
                 showSearchFileTypes = showSortFileMenu_backup;
                 showSortFileMenu = showSearchFileTypes_backup;
                 showUpdateApps = showUpdateApps_backup;
+                syncDrawerItems();
                 break;
             }
             case R.id.main_scan_code: {
@@ -586,12 +752,16 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 break;
             }
             case R.id.main_ip: {
+                if (StringUtils.isEmpty(ip)) {
+                    // 占位态没有可编码的内容，给一句解释比弹一张空二维码有用
+                    T.s(R.string.ip_not_ready_hint);
+                    break;
+                }
                 LayoutInflater inflater = getLayoutInflater();
                 View view = inflater.inflate(R.layout.add_device_qrcode, null);
                 ImageView qrCode = view.findViewById(R.id.qr_code);
                 CheckBox qrIpv6 = view.findViewById(R.id.qr_ipv6);
                 TextView tvIpAddress = view.findViewById(R.id.qr_tv_ip_address);
-                LinearLayout qrLayout = view.findViewById(R.id.qr_layout);
                 String ipAddress = mainIp.getText().toString();
                 tvIpAddress.setText(ipAddress);
 
@@ -599,6 +769,10 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 qrCode.setImageBitmap(qrcode);
                 InfoDialog alertDialog = new InfoDialog(this);
                 alertDialog.setCustomView(view);
+                View closeBtn = view.findViewById(R.id.qr_close_button);
+                // 共用版面里的关闭按钮只在弹窗这边亮出来，整页那个 Activity 保持隐藏
+                closeBtn.setVisibility(View.VISIBLE);
+                closeBtn.setOnClickListener(click -> alertDialog.dismiss());
                 alertDialog.show();
                 qrCode.setOnLongClickListener(this);
                 qrIpv6.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -663,8 +837,8 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
             return;
         }
         int checked = fragmentChat.getCheckedCount();
-        bottomDeleteCount.setText("已选 " + checked + " 项");
-        bottomDeleteSelectAll.setText(fragmentChat.isAllSelected() ? "取消全选" : "全选");
+        bottomDeleteCount.setText(getString(R.string.select_multi_count, checked));
+        bottomDeleteSelectAll.setText(fragmentChat.isAllSelected() ? getString(R.string.unselect_all) : getString(R.string.select_all));
         bottomDeleteMessageImage.setEnabled(checked > 0);
     }
 
@@ -694,7 +868,7 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
             Map<String, Device> onLineDevices = LANService.getInstance().getOnLineDevices();
             if (onLineDevices.size() == 1) {
                 Device device = onLineDevices.values().iterator().next();
-                T.s("已默认发送数据到：" + device.getDevName());
+                T.s(R.string.default_send_to, device.getDevName());
                 applyResendFileId(fileSource, device, originalToUser, wasSuccess);
                 LANService.getInstance().fileSend(LANService.getInstance().getDeviceManager().getDevice(device), device, new LinkedList<>(Collections.singletonList(fileSource)));
                 return;
@@ -746,7 +920,7 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
             int size = onLineDevices.size();
             if (size == 1) {
                 Device device = onLineDevices.values().iterator().next();
-                T.s("已默认发送数据到：" + device.getDevName());
+                T.s(R.string.default_send_to, device.getDevName());
                 LANService.getInstance().fileSend(LANService.getInstance().getDeviceManager().getDevice(device), device, new LinkedList<>(fileSelects));
                 fragmentFiles.clearSelect();
                 fileSelects.clear();
@@ -1053,26 +1227,32 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
     }
 
 
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.toolbar_menu, menu);
-        return true;
-    }
-
-    @Override
-    public boolean onPrepareOptionsMenu(Menu menu) {
-        MenuItem item = menu.findItem(R.id.menu_sort_file_type);
-        item.setVisible(showSortFileMenu);
-        MenuItem item1 = menu.findItem(R.id.menu_search_file_types);
-        item1.setVisible(showSearchFileTypes);
-        MenuItem item2 = menu.findItem(R.id.menu_update_apps);
-        item2.setVisible(showUpdateApps);
-        return super.onPrepareOptionsMenu(menu);
+    /**
+     * 退出前确认：这里会真的 stopService，正在传输的任务会被打断
+     */
+    private void confirmExit() {
+        InfoDialog dialog = new InfoDialog(this, R.style.AlertDialogTheme);
+        dialog.setTitle(getString(R.string.exit));
+        dialog.setText(getString(R.string.exit_app_confirm));
+        dialog.setOnClickListener(agree -> {
+            if (!agree) {
+                return;
+            }
+            stopService(new Intent(this, LANService.class));
+            stopService(new Intent(this, MusicService.class));
+            finish();
+        });
+        dialog.show();
     }
 
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent keyEvent) {
+        // 抽屉展开时返回键先收起，不要直接退到后台
+        if (keyCode == KeyEvent.KEYCODE_BACK && isDrawerOpen()) {
+            closeDrawer();
+            return true;
+        }
         if (currentFragment.onKeyDown(keyCode, keyEvent)) {
             return true;
         }
@@ -1127,16 +1307,16 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                                 "[true, true, true, true]"), boolean[].class
                 );
         final String[] cities = {
-                "应用",
-                "媒体",
-                "音频",
-                "文件"
+                getString(R.string.application),
+                getString(R.string.media),
+                getString(R.string.audio),
+                getString(R.string.file)
         };
         InfoDialog dialog = new InfoDialog(DataCenterActivity.this);
-        dialog.setTitle("搜索文件分类");
+        dialog.setTitle(R.string.search_file_category);
         dialog.setMultiChoiceItems(cities, Config.SEARCH_FLAG);
-        dialog.setRightButtonText("确定");
-        dialog.setLeftButtonText("取消");
+        dialog.setRightButtonText(getString(R.string.confirm));
+        dialog.setLeftButtonText(getString(R.string.cancel));
         dialog.setOnMultiChoiceListener(new InfoDialog.OnMultiChoiceListener() {
             @Override
             public void onConfirm(boolean[] checkedItems) {
@@ -1155,19 +1335,19 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
      */
     private void setShowSortFileMenu() {
         final String[] cities = {
-                "文件名排序",
-                "文件大小排序",
-                "时间排序",
-                "文件名排序-倒序",
-                "文件大小排序-倒序",
-                "时间排序-倒序",
+                getString(R.string.sort_name),
+                getString(R.string.sort_size),
+                getString(R.string.sort_time),
+                getString(R.string.sort_name_desc),
+                getString(R.string.sort_size_desc),
+                getString(R.string.sort_time_desc),
         };
         int fileSortMethod = prefUtil.getInt(PreConfig.FILE_SORT_METHOD, 0);
         InfoDialog dialog = new InfoDialog(DataCenterActivity.this);
-        dialog.setTitle("选择排序方式");
+        dialog.setTitle(R.string.sort_mode_title);
         dialog.setSingleChoiceItems(cities, fileSortMethod);
-        dialog.setRightButtonText("确定");
-        dialog.setLeftButtonText("取消");
+        dialog.setRightButtonText(getString(R.string.confirm));
+        dialog.setLeftButtonText(getString(R.string.cancel));
         dialog.setOnSingleChoiceListener(new InfoDialog.OnSingleChoiceListener() {
             @Override
             public void onConfirm(int selectedPosition) {
@@ -1186,14 +1366,17 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
 
     public void setSortFileTypeMenuVisible(boolean visible) {
         showSortFileMenu = visible;
+        syncDrawerItems();
     }
 
     public void setShowUpdateApps(boolean visible) {
         showUpdateApps = visible;
+        syncDrawerItems();
     }
 
     public void setSearchFileTypesVisible(boolean visible) {
         showSearchFileTypes = visible;
+        syncDrawerItems();
     }
 
     public void updateAppsFromOtherDevice() {
@@ -1227,15 +1410,7 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 }
                 break;
             case R.id.menu_exit:
-                stopService(new Intent(this, LANService.class));
-                stopService(new Intent(this, MusicService.class));
-                finish();
-                break;
-            case R.id.menu_web_manager:
-                startActivity(new Intent(this, WebClientManagerActivity.class));
-                break;
-            case R.id.menu_file_sync:
-                startActivity(new Intent(this, FileSyncManagerActivity.class));
+                confirmExit();
                 break;
             case R.id.menu_drawing:
                 startActivity(new Intent(this, DrawingActivity.class));

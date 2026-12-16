@@ -1,5 +1,6 @@
 package com.fgsqw.lanshare.widget;
 
+import com.fgsqw.lanshare.R;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -278,8 +279,7 @@ public class MousePadView extends View {
      * 绘制坐标信息
      */
     private void drawInfo(Canvas canvas, int w, int h) {
-        String info = String.format("光标: (%.0f, %.0f)  屏幕: %dx%d",
-                cursorX, cursorY, w, h);
+        String info = getContext().getString(R.string.mouse_pad_info, cursorX, cursorY, w, h);
         float textWidth = textPaint.measureText(info);
         float padding = 8f;
         // 背景

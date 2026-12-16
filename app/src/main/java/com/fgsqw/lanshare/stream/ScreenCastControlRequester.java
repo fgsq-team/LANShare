@@ -1,5 +1,6 @@
 package com.fgsqw.lanshare.stream;
 
+import com.fgsqw.lanshare.App;
 import android.content.Context;
 
 import com.alibaba.fastjson.JSONObject;
@@ -74,7 +75,7 @@ public final class ScreenCastControlRequester {
                 }
             }
             if (self == null) {
-                throw new IOException("无法获取本机设备信息");
+                throw new IOException(App.getResString(R.string.local_device_info_failed));
             }
 
             // V5 握手（TcpServerManager 会先读魔法数和设备 JSON，再分发 FS_SCREEN_SHARE）

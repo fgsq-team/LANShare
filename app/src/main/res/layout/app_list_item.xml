@@ -36,6 +36,7 @@
                 android:id="@+id/app_item_img_icon"
                 android:layout_width="50dp"
                 android:layout_height="50dp"
+                android:contentDescription="@string/cd_app_icon"
                 app:srcCompat="@drawable/ic_null" />
 
             <TextView

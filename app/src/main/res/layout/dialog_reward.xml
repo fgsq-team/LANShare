@@ -12,7 +12,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:layout_marginBottom="16dp"
-        android:text="感谢您的支持"
+        android:text="@string/reward_title"
         android:textSize="18sp"
         android:textStyle="bold" />
 
@@ -33,7 +33,7 @@
                 android:id="@+id/iv_wechat_qr"
                 android:layout_width="120dp"
                 android:layout_height="120dp"
-                android:contentDescription="微信二维码"
+                android:contentDescription="@string/cd_wechat_qrcode"
                 android:scaleType="fitXY"
                 android:src="@drawable/wx" />
 
@@ -41,7 +41,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="微信"
+                android:text="@string/wechat"
                 android:textSize="14sp" />
 
         </LinearLayout>
@@ -57,7 +57,7 @@
                 android:id="@+id/iv_alipay_qr"
                 android:layout_width="120dp"
                 android:layout_height="120dp"
-                android:contentDescription="支付宝二维码"
+                android:contentDescription="@string/cd_alipay_qrcode"
                 android:scaleType="fitXY"
                 android:src="@drawable/alipay" />
 
@@ -65,7 +65,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="支付宝"
+                android:text="@string/alipay"
                 android:textSize="14sp" />
 
         </LinearLayout>
@@ -79,7 +79,7 @@
         android:layout_marginTop="20dp"
         android:layout_marginBottom="16dp"
         android:gravity="center"
-        android:text="长按保存二维码到手机，打赏可以备注昵称，后期会加上捐赠名单"
+        android:text="@string/reward_tip"
         android:textSize="12sp" />
 
 

@@ -1,12 +1,13 @@
 package com.fgsqw.lanshare.widget;
 
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Rect;
 import android.graphics.Shader;
 import android.util.AttributeSet;
+
+import androidx.core.content.ContextCompat;
 
 import com.fgsqw.lanshare.R;
 import com.google.zxing.ResultPoint;
@@ -21,22 +22,31 @@ import java.util.List;
 
 public class QrView extends ViewfinderView {
 
+    private static final int LASER_HEIGHT_DP = 4;
+    private static final int CORNER_ARM_DP = 22;
+    private static final int CORNER_THICKNESS_DP = 3;
+
     public int laserLinePosition = 0;
     public float[] position = new float[]{0f, 0.5f, 1f};
     public int[] colors = new int[]{0x0027B14D, 0xff27B14D, 0x0027B14D};
-    public LinearGradient linearGradient;
-    private int ScreenRate;
+    private LinearGradient linearGradient;
+    private Rect gradientFrame;
+    private final int screenRate;
+    private final int cornerThickness;
+    private final int laserHeight;
+    private final int cornerColor;
 
     public QrView(Context context, AttributeSet attrs) {
         super(context, attrs);
         float density = context.getResources().getDisplayMetrics().density;
-        ScreenRate = (int) (15 * density);
+        screenRate = (int) (CORNER_ARM_DP * density);
+        cornerThickness = (int) (CORNER_THICKNESS_DP * density);
+        laserHeight = (int) (LASER_HEIGHT_DP * density);
+        cornerColor = ContextCompat.getColor(context, R.color.colorPrimary);
     }
 
-    @SuppressLint("DrawAllocation")
     @Override
     public void onDraw(Canvas canvas) {
-        int CORNER_WIDTH = 15;
         refreshSizes();
 
         if (framingRect == null || previewFramingRect == null) {
@@ -50,18 +60,18 @@ public class QrView extends ViewfinderView {
         int height = getHeight();
 
         // 绘制4个角
-        paint.setColor(getResources().getColor(R.color.colorPrimary));// 定义画笔的颜色
-        canvas.drawRect(frame.left, frame.top, frame.left + ScreenRate, frame.top + CORNER_WIDTH, paint);
-        canvas.drawRect(frame.left, frame.top, frame.left + CORNER_WIDTH, frame.top + ScreenRate, paint);
+        paint.setColor(cornerColor);
+        canvas.drawRect(frame.left, frame.top, frame.left + screenRate, frame.top + cornerThickness, paint);
+        canvas.drawRect(frame.left, frame.top, frame.left + cornerThickness, frame.top + screenRate, paint);
 
-        canvas.drawRect(frame.right - ScreenRate, frame.top, frame.right, frame.top + CORNER_WIDTH, paint);
-        canvas.drawRect(frame.right - CORNER_WIDTH, frame.top, frame.right, frame.top + ScreenRate, paint);
+        canvas.drawRect(frame.right - screenRate, frame.top, frame.right, frame.top + cornerThickness, paint);
+        canvas.drawRect(frame.right - cornerThickness, frame.top, frame.right, frame.top + screenRate, paint);
 
-        canvas.drawRect(frame.left, frame.bottom - CORNER_WIDTH, frame.left + ScreenRate, frame.bottom, paint);
-        canvas.drawRect(frame.left, frame.bottom - ScreenRate, frame.left + CORNER_WIDTH, frame.bottom, paint);
+        canvas.drawRect(frame.left, frame.bottom - cornerThickness, frame.left + screenRate, frame.bottom, paint);
+        canvas.drawRect(frame.left, frame.bottom - screenRate, frame.left + cornerThickness, frame.bottom, paint);
 
-        canvas.drawRect(frame.right - ScreenRate, frame.bottom - CORNER_WIDTH, frame.right, frame.bottom, paint);
-        canvas.drawRect(frame.right - CORNER_WIDTH, frame.bottom - ScreenRate, frame.right, frame.bottom, paint);
+        canvas.drawRect(frame.right - screenRate, frame.bottom - cornerThickness, frame.right, frame.bottom, paint);
+        canvas.drawRect(frame.right - cornerThickness, frame.bottom - screenRate, frame.right, frame.bottom, paint);
 
         // 画出外部（即构图矩形之外）变暗
         paint.setColor(resultBitmap != null ? resultColor : maskColor);
@@ -79,12 +89,17 @@ public class QrView extends ViewfinderView {
             if (laserLinePosition >= frame.height()) {
                 laserLinePosition = 0;
             }
-            linearGradient = new LinearGradient(frame.left + 1, frame.top + laserLinePosition, frame.right - 1, frame.top + 10 + laserLinePosition, colors, position, Shader.TileMode.CLAMP);
-            // Draw a red "laser scanner" line through the middle to show decoding is active
-
+            // 渐变只跟框宽有关，框没变就复用，扫描线靠 canvas 平移；每帧新建 shader 会持续触发 GC
+            if (linearGradient == null || !frame.equals(gradientFrame)) {
+                linearGradient = new LinearGradient(frame.left + 1, 0, frame.right - 1, 0, colors, position,
+                        Shader.TileMode.CLAMP);
+                gradientFrame = new Rect(frame);
+            }
             paint.setShader(linearGradient);
-            //绘制扫描线
-            canvas.drawRect(frame.left + 1, frame.top + laserLinePosition, frame.right - 1, frame.top + 10 + laserLinePosition, paint);
+            canvas.save();
+            canvas.translate(0, frame.top + laserLinePosition);
+            canvas.drawRect(frame.left + 1, 0, frame.right - 1, laserHeight, paint);
+            canvas.restore();
             paint.setShader(null);
             float scaleX = frame.width() / (float) previewFrame.width();
             float scaleY = frame.height() / (float) previewFrame.height();

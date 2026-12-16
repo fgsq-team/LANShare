@@ -30,6 +30,7 @@
         android:layout_marginRight="20dp">
 
         <ImageView
+            android:contentDescription="@string/cd_avatar"
             android:id="@+id/chat_item_header"
             android:layout_width="40dp"
             android:layout_height="40dp"

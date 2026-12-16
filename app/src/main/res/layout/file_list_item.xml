@@ -39,6 +39,7 @@
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:scaleType="centerInside"
+                android:contentDescription="@string/cd_file_icon"
                 app:srcCompat="@drawable/ic_null" />
 
             <!-- 文件信息 -->
@@ -86,6 +87,7 @@
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:scaleType="centerInside"
+                android:contentDescription="@string/cd_select"
                 app:srcCompat="@drawable/ic_image_un_select" />
 
         </LinearLayout>

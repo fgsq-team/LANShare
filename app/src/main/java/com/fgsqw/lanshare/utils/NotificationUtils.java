@@ -9,13 +9,14 @@ import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
 import androidx.core.app.NotificationCompat;
+import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.activity.DataCenterActivity;
 
 public class NotificationUtils {
     private static final int NOTIFICATION_ID = 0x1989;
     private static final String CHANNEL_ID = "lanshare_channel_id";
-    private static final String CHANNEL_NAME = "LANShare消息通知服务";
+
     private static final String CHANNEL_DESCRIPTION = "LANShare Channel Description";
 
 
@@ -117,7 +118,7 @@ public class NotificationUtils {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_ID,
-                    CHANNEL_NAME,
+                    App.getResString(R.string.notif_channel_name),
                     NotificationManager.IMPORTANCE_HIGH
             );
             AudioAttributes audioAttributes = new AudioAttributes.Builder()

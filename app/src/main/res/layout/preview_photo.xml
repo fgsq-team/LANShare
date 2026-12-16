@@ -41,6 +41,7 @@
             android:id="@+id/preview_btn_back"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
+            android:contentDescription="@string/cd_back"
             android:foreground="@drawable/btn_back_selector">
 
             <ImageView
@@ -49,7 +50,7 @@
                 android:paddingLeft="10dp"
                 android:paddingRight="10dp"
                 android:scaleType="centerInside"
-                app:srcCompat="@drawable/ic_back" />
+                app:srcCompat="@drawable/ic_arrow_back" />
 
         </FrameLayout>
 

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 斜杠和闪电主体写在同一条 path 里，靠 evenOdd 把重叠处挖空，比盖一条线更清楚 -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M7,2 L7,13 L10,13 L10,22 L17,10 L13,10 L17,2 Z M2.5,4.2 L4.2,2.5 L21.5,19.8 L19.8,21.5 Z" />
+</vector>

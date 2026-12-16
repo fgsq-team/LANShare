@@ -1,5 +1,6 @@
 package com.fgsqw.lanshare.stream;
 
+import com.fgsqw.lanshare.R;
 import android.content.Context;
 
 import com.alibaba.fastjson.JSONObject;
@@ -186,7 +187,7 @@ public final class ScreenCastSender {
      */
     public static void startAccepted(Device controller, Socket socket) throws IOException {
         if (current != null) {
-            com.fgsqw.lanshare.toast.T.s("正在投屏中，请先停止");
+            com.fgsqw.lanshare.toast.T.s(R.string.cast_running_stop_first);
             socket.close();
             return;
         }
