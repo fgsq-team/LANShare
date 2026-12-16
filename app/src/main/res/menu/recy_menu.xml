@@ -18,6 +18,6 @@
         android:title="@string/free_copy_text" />
     <item
         android:id="@+id/menu_multiple_select_del"
-        android:title="多选删除" />
+        android:title="@string/multi_select_delete" />
 
 </menu>

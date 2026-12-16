@@ -72,17 +72,20 @@ public final class AppUpdater {
         if (activity.isFinishing()) {
             return;
         }
+        if (info.status == UpdateInfo.ST_NO_CODE || info.status == UpdateInfo.ST_NO_RELEASE) {
+            // 有发布但文件名里挑不出版本号，等于没可比对的新版本——不弹窗，按"已是最新版"收场
+            LLog.debug("无可比对的版本: status=" + info.status + " " + info.detail);
+            if (toast) {
+                T.s(R.string.already_up_to_date);
+            }
+            return;
+        }
         if (info.status != UpdateInfo.ST_OK) {
             LLog.debug("检查更新失败: status=" + info.status + " " + info.detail);
-            if (!toast) {
-                // 开机静默检查：网络不通、GitHub 限流这些不该打扰人，日志里留痕即可
-                return;
+            // 网络不通、被限流这些是真没查出来，不能混进"已是最新版"里骗人
+            if (toast) {
+                T.s(errorRes(info));
             }
-            UpdateDialog dialog = new UpdateDialog(activity);
-            dialog.setInfo(info);
-            dialog.show();
-            dialog.showError(activity.getString(errorRes(info)));
-            bind(activity, dialog, info, null);
             return;
         }
         int ignored = new PrefUtil(activity).getInt(PreConfig.NO_UPDATE_VERSION, -1);
@@ -118,10 +121,6 @@ public final class AppUpdater {
                     break;
                 case UpdateDialog.ACTION_OPEN_PAGE:
                     openPage(activity, info);
-                    break;
-                case UpdateDialog.ACTION_RETRY:
-                    dialog.dismiss();
-                    check(activity, true, true);
                     break;
                 default:
                     break;
@@ -199,10 +198,6 @@ public final class AppUpdater {
         switch (info.status) {
             case UpdateInfo.ST_RATE_LIMIT:
                 return R.string.update_err_rate_limited;
-            case UpdateInfo.ST_NO_RELEASE:
-                return R.string.update_err_no_release;
-            case UpdateInfo.ST_NO_CODE:
-                return R.string.update_err_no_code;
             case UpdateInfo.ST_PARSE:
                 return R.string.update_err_parse;
             default:

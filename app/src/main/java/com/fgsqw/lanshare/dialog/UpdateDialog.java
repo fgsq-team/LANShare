@@ -23,8 +23,9 @@ import com.fgsqw.lanshare.utils.StringUtils;
  * 更新弹窗。
  * <p>
  * 一次对话里要能回答四个问题：从哪个渠道更、更到哪个版本（versionName + versionCode）、更新了什么、
- * 下载进行到哪了。所以下载进度、失败重试、"未标注版本号"的说明都收在这同一块里，不再另开一个
- * 系统 ProgressDialog——那个既不能取消也没有失败回调，GitHub 偶尔断流时会一直转圈。
+ * 下载进行到哪了。所以下载进度和失败重试收在这同一块里，不再另开一个系统 ProgressDialog——那个既不
+ * 能取消也没有失败回调，GitHub 偶尔断流时会一直转圈。这个弹窗只在确实检测到新版本时才会拉起来，
+ * 没得升、查不动的情况由 {@code AppUpdater} 直接一句 toast 收场。
  * </p>
  *
  * @author fgsq
@@ -36,7 +37,6 @@ public class UpdateDialog extends BaseDialog {
     public static final int ACTION_LATER = 2;
     public static final int ACTION_OPEN_PAGE = 3;
     public static final int ACTION_CANCEL_DOWNLOAD = 4;
-    public static final int ACTION_RETRY = 5;
 
     private TextView title;
     private TextView from;
@@ -56,7 +56,6 @@ public class UpdateDialog extends BaseDialog {
 
     private UpdateInfo info;
     private boolean downloading;
-    private boolean fetchFailed;
     private OnAction onAction;
 
     public UpdateDialog(@NonNull Context context) {
@@ -107,7 +106,7 @@ public class UpdateDialog extends BaseDialog {
         note.setMovementMethod(new ScrollingMovementMethod());
         layoutLeft.setOnClickListener(v -> fire(downloading ? ACTION_CANCEL_DOWNLOAD : ACTION_LATER));
         layoutMid.setOnClickListener(v -> fire(ACTION_OPEN_PAGE));
-        layoutRight.setOnClickListener(v -> fire(downloading || fetchFailed ? ACTION_RETRY : ACTION_UPDATE));
+        layoutRight.setOnClickListener(v -> fire(ACTION_UPDATE));
         render();
     }
 
@@ -151,7 +150,6 @@ public class UpdateDialog extends BaseDialog {
     /** 进入下载态：按钮换成取消，右侧留空，说明区让位给进度 */
     public void startDownload() {
         downloading = true;
-        fetchFailed = false;
         if (progress == null) {
             return;
         }
@@ -199,21 +197,6 @@ public class UpdateDialog extends BaseDialog {
         } else {
             render();
         }
-    }
-
-    /** 失败但不必拉起重试的场景（比如压根没取到信息） */
-    public void showError(String message) {
-        downloading = false;
-        // 这时连下载地址都没有，右侧再走"更新"就成空下载了，标记出来让它改走重新检查
-        fetchFailed = true;
-        if (progress == null) {
-            return;
-        }
-        progressArea.setVisibility(View.GONE);
-        warn.setVisibility(View.VISIBLE);
-        warn.setText(message);
-        textLeft.setText(R.string.cancel);
-        textRight.setText(R.string.update_retry);
     }
 
     private String versionLabel(String name, long code) {

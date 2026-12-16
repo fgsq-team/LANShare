@@ -14,6 +14,7 @@
     <string name="setting">Settings</string>
     <string name="select_all">Select All</string>
     <string name="delete">Delete</string>
+    <string name="multi_select_delete">Batch delete</string>
     <string name="about">About</string>
     <string name="help">Help</string>
     <string name="github">Github</string>
@@ -484,8 +485,6 @@
     <string name="update_no_browser">No browser available</string>
     <string name="update_err_network">Cannot reach the update server. Check the network and try again.</string>
     <string name="update_err_rate_limited">GitHub anonymous API rate limit reached (60/hour). Try again later.</string>
-    <string name="update_err_no_release">This channel has no release yet</string>
-    <string name="update_err_no_code">The latest build has no version code in its file name, so it cannot be compared. Open the release page to check.</string>
     <string name="update_err_parse">The update server returned something unreadable</string>
     <string name="update_channel_title">Update channel</string>
     <string name="update_channel_official">Official</string>

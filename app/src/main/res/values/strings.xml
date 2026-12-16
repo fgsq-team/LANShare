@@ -13,6 +13,7 @@
     <string name="setting">设置</string>
     <string name="select_all">全选</string>
     <string name="delete">删除</string>
+    <string name="multi_select_delete">多选删除</string>
     <string name="about">关于</string>
     <string name="help">使用帮助</string>
     <string name="github">Github</string>
@@ -421,8 +422,6 @@
     <string name="update_no_browser">没有可用的浏览器</string>
     <string name="update_err_network">连不上更新服务器，检查网络后再试</string>
     <string name="update_err_rate_limited">GitHub 匿名接口被限流（每小时 60 次），稍后再试</string>
-    <string name="update_err_no_release">这个渠道还没有任何发布</string>
-    <string name="update_err_no_code">最新发布的安装包没标注版本号，无法判断新旧，请打开发布页自己看</string>
     <string name="update_err_parse">更新服务器返回的内容看不懂</string>
     <!-- 更新渠道 -->
     <string name="update_channel_title">更新渠道</string>
