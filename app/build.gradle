@@ -8,10 +8,10 @@ if (keystorePropertiesFile.exists()) {
 }
 
 def versionMajor = 1
-def versionMinor = 3
-def versionPatch = 6
+def versionMinor = 4
+def versionPatch = 0
 def versionRevision = 1
-def versionDate = "261216"
+def versionDate = "261218"
 def versionBuild = 1
 
 android {
@@ -34,7 +34,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // 固定前缀 1 + 日期 YYMMDD + 两位当天构建序号。
         versionCode 100000000 + versionDate.toInteger() * 100 + versionBuild
-        versionName "${versionMajor}.${versionMinor}.${versionPatch}_dev"
+        versionName "${versionMajor}.${versionMinor}.${versionPatch}"
         vectorDrawables.useSupportLibrary = true
     }
 
