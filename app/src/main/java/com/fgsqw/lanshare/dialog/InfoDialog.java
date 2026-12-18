@@ -52,6 +52,8 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
     private int selectedPosition = -1;
     private boolean[] checkedItems;
     private boolean textSelectable;
+    /** 列表模式点一条之后关不关窗，见 {@link #setDismissOnClick(boolean)} */
+    private boolean dismissOnClick = true;
     private View customView;
     /** 只在确认模式下生效：夹在正文和按钮之间的一块附加视图（比如"记住这台设备"勾选框） */
     private View extraView;
@@ -88,6 +90,17 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
         this.title = text;
     }
 
+    /**
+     * 资源 id 版标题。
+     * <p>这不是新增重载而是覆盖 {@code Dialog.setTitle(int)}：以前写 {@code setTitle(R.string.xxx)}
+     * 的调用全都落到父类，改的是窗口标题栏，而本弹窗用的是 {@code info_tips} 那块自定义布局，
+     * 于是标题一直显示布局里的默认值「提示」。设置页里那几个传资源 id 的弹窗一起受益。</p>
+     */
+    @Override
+    public void setTitle(int titleId) {
+        setTitle(getContext().getString(titleId));
+    }
+
     public void setLeftButtonText(String text) {
         leftButtonText = text;
     }
@@ -99,6 +112,22 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
     public void setItems(String[] items) {
         this.items = items;
         this.mode = MODE_LIST;
+    }
+
+    /**
+     * 列表模式下点一条之后是否顺手关窗，默认关窗（现有那些弹窗行为不变）。
+     * 投屏白名单要连着撤几台，关掉才不至于每点一次就得重开弹窗。
+     */
+    public void setDismissOnClick(boolean dismissOnClick) {
+        this.dismissOnClick = dismissOnClick;
+    }
+
+    /** 弹窗已经显示时换一批列表项，配合 {@link #setDismissOnClick(boolean)} 做就地刷新。 */
+    public void refreshItems(String[] items) {
+        this.items = items;
+        if (infoList != null) {
+            infoList.swapAdapter(new ListItemAdapter(items, MODE_LIST, -1, null), false);
+        }
     }
 
     public void setSingleChoiceItems(String[] items, int selectedPosition) {
@@ -395,7 +424,9 @@ public class InfoDialog extends BaseDialog implements View.OnClickListener {
                 if (onItemClickListener != null) {
                     onItemClickListener.onItemClick(position);
                 }
-                dismiss();
+                if (dismissOnClick) {
+                    dismiss();
+                }
             });
         }
 

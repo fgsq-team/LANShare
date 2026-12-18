@@ -40,6 +40,7 @@ import com.fgsqw.lanshare.update.AppUpdater;
 import com.fgsqw.lanshare.web.LHttpServer;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -1157,32 +1158,53 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
             tv_cast_trust.setText(castTrustLabel());
             return;
         }
+
+        final InfoDialog dialog = new InfoDialog(this);
+        dialog.setTitle(R.string.setting_cast_trust);
+        dialog.setItems(castTrustItems(entries));
+        // 撤一台就关窗的话，想清掉整列得反复进出。PC 设置页那块面板是撤销后就地刷新，这边跟上。
+        dialog.setDismissOnClick(false);
+        dialog.setOnItemClickListener(new InfoDialog.OnItemClickListener() {
+            @Override
+            public void onItemClick(int position) {
+                // 按下标取的是「点那一刻」的名单：显示顺序与 CastAuth.list 同为到期时间倒序，
+                // 最后一行是「清空全部授权」，所以下标越界就当成那一行
+                List<CastAuth.Entry> live = CastAuth.list(SettingActivity.this);
+                if (position < live.size()) {
+                    CastAuth.revoke(SettingActivity.this, live.get(position).uuid);
+                    live = CastAuth.list(SettingActivity.this);
+                } else {
+                    CastAuth.clear(SettingActivity.this);
+                    live = Collections.emptyList();
+                }
+                tv_cast_trust.setText(castTrustLabel());
+                if (live.isEmpty()) {
+                    dialog.dismiss();
+                } else {
+                    dialog.refreshItems(castTrustItems(live));
+                }
+            }
+        });
+        dialog.show();
+    }
+
+    /** 白名单行文案：设备名 · N 天后过期 · 设备码前 8 位，与 PC 设置页那行同构 */
+    private String[] castTrustItems(List<CastAuth.Entry> entries) {
         String[] items = new String[entries.size() + 1];
         for (int i = 0; i < entries.size(); i++) {
             CastAuth.Entry entry = entries.get(i);
             String name = entry.name == null || entry.name.isEmpty()
                     ? getString(R.string.screen_cast_control_request_unknown_device) : entry.name;
-            items[i] = name + " · " + getString(R.string.cast_trust_expire,
-                    (int) Math.max(1, (entry.expireAt - System.currentTimeMillis()) / 86_400_000L));
+            int days = (int) Math.max(1, (entry.expireAt - System.currentTimeMillis()) / 86_400_000L);
+            items[i] = name + " · " + getString(R.string.cast_trust_expire, days) + " · " + shortUuid(entry.uuid);
         }
         items[items.length - 1] = getString(R.string.cast_trust_clear_all);
-        final int clearIndex = items.length - 1;
+        return items;
+    }
 
-        InfoDialog dialog = new InfoDialog(this);
-        dialog.setTitle(R.string.setting_cast_trust);
-        dialog.setItems(items);
-        dialog.setOnItemClickListener(new InfoDialog.OnItemClickListener() {
-            @Override
-            public void onItemClick(int position) {
-                if (position == clearIndex) {
-                    CastAuth.clear(SettingActivity.this);
-                } else {
-                    CastAuth.revoke(SettingActivity.this, entries.get(position).uuid);
-                }
-                tv_cast_trust.setText(castTrustLabel());
-            }
-        });
-        dialog.show();
+    /** 同名设备靠这段前缀区分，截法与 PC `views::state::short_uuid` 一致（取前 8 位） */
+    private static String shortUuid(String uuid) {
+        return uuid.length() <= 8 ? uuid : uuid.substring(0, 8);
     }
 
     private String castTrustLabel() {
