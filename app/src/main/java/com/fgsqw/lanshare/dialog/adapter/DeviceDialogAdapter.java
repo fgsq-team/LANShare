@@ -27,6 +27,7 @@ import com.fgsqw.lanshare.stream.ScreenCastControlRequester;
 import com.fgsqw.lanshare.toast.T;
 import com.fgsqw.lanshare.utils.CopFileTask;
 import com.fgsqw.lanshare.utils.FileUtil;
+import com.fgsqw.lanshare.utils.StringUtils;
 import com.fgsqw.lanshare.utils.mUtil;
 
 import java.util.ArrayList;
@@ -136,7 +137,9 @@ public class DeviceDialogAdapter extends RecyclerView.Adapter<DeviceDialogAdapte
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         Device device = deviceList.get(position);
-        holder.mName.setText(device.getDevName() + " (V" + device.getDataVersion() + ")");
+        // 占位的「所有设备」行没有协议版本，跟着设备显示 (V0) 只会让人以为那是台协议 0 的机器
+        boolean placeholder = StringUtils.isEmpty(device.getDevIP());
+        holder.mName.setText(placeholder ? device.getDevName() : device.getDevName() + " (V" + device.getDataVersion() + ")");
         holder.mIp.setText(device.getDevIP());
 
         if (device.getDevMode() == Device.UNKNOW) {

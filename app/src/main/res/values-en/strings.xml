@@ -391,6 +391,10 @@
     <string name="extension_settings">Extension Settings</string>
     <string name="applications">Apps</string>
     <string name="selected_x_file">Selected %d Files</string>
+    <string name="file_send_group_no_target">No device available to send, make sure the peers are online</string>
+    <string name="file_send_group_started">Sending to %1$d devices</string>
+    <string name="file_send_group_partial">Sending to %1$d devices, %2$d could not be reached</string>
+    <string name="file_send_group_all_failed">Nothing was sent: none of these devices could be reached</string>
     <string name="all_images">All Images</string>
     <string name="all_videos">All Videos</string>
 

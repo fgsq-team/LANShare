@@ -132,6 +132,12 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
     };
 
     private String ip;
+    /** 顶栏地址补看用的 handler，不能借 {@link #handler}：它的 handleMessage 会把消息转给各 fragment */
+    private final Handler ipHandler = new Handler(Looper.getMainLooper());
+    private int ipRetries;
+    /** 补看次数上限与间隔，见 {@link #retryIpDisplay()} */
+    private static final int IP_RETRY_LIMIT = 3;
+    private static final long IP_RETRY_DELAY = 1500L;
     private int whichFragmentIndex = -1;
     private boolean showSortFileMenu = false;
     private boolean showSearchFileTypes = false;
@@ -190,6 +196,7 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
 
     @Override
     protected void onDestroy() {
+        ipHandler.removeCallbacksAndMessages(null);
         StreamManager.getScreen().removeListener(streamListener);
         StreamManager.getCamera().removeListener(streamListener);
         super.onDestroy();
@@ -288,6 +295,8 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         super.onStart();
         getConfig();
         // 刷新IP显示，防止Activity重建后IP为空
+        ipHandler.removeCallbacksAndMessages(null);
+        ipRetries = 0;
         refreshIpDisplay();
     }
 
@@ -297,10 +306,15 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
      */
     private void refreshIpDisplay() {
         LANService service = LANService.getInstance();
-        if (service == null) return;
+        if (service == null) {
+            // 服务还没建起来（开机自启时 Activity 可能先跑），和没枚举到地址一样走补看
+            retryIpDisplay();
+            return;
+        }
         Set<Device> localDevices = service.getDeviceManager().localDevices;
         List<NetInfo> ipv6NetInfoList = service.getDeviceManager().ipv6NetInfoList;
         if (!localDevices.isEmpty()) {
+            ipRetries = 0;
             String devIp = localDevices.iterator().next().getDevIP();
             if (Config.WEB_SERVICE) {
                 updateIP("http://" + devIp + ":" + Config.FILE_SERVER_PORT);
@@ -308,13 +322,30 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
                 updateIP(devIp);
             }
         } else if (ipv6NetInfoList != null && !ipv6NetInfoList.isEmpty()) {
+            ipRetries = 0;
             String ipv6 = ipv6NetInfoList.get(0).getIp();
             if (Config.WEB_SERVICE) {
                 updateIP("http://[" + ipv6 + "]:" + Config.FILE_SERVER_PORT);
             } else {
                 updateIP(ipv6);
             }
+        } else {
+            retryIpDisplay();
         }
+    }
+
+    /**
+     * 顶栏地址还没就绪时补看几次
+     * <p>冷启动时 onStart 经常跑在服务 startAll 之前，而地址只靠首轮枚举的 SERVICE_NETWORK_CHANGES
+     * 和这次 onStart 推给顶栏，两边都错过就一直停在占位文案、非得退出重进才亮。补看 3 次之后交给
+     * 网络变化通知，不再空转。</p>
+     */
+    private void retryIpDisplay() {
+        if (ipRetries >= IP_RETRY_LIMIT) {
+            return;
+        }
+        ipRetries++;
+        ipHandler.postDelayed(this::refreshIpDisplay, IP_RETRY_DELAY);
     }
 
     private void processExtraData() {
@@ -880,7 +911,10 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
             }
         }
         FileSendDialog dialog = new FileSendDialog(this, 1);
-        dialog.setOnDeviceSelect(device -> {
+        // 重发一条已有记录只认一台目标：换设备要清 fileId、同设备要留着续传，两台就没法两头兼顾
+        dialog.setShowAllDevices(false);
+        dialog.setOnDeviceSelect(devices -> {
+            Device device = devices.get(0);
             applyResendFileId(fileSource, device, originalToUser, wasSuccess);
             LANService.getInstance().fileSend(LANService.getInstance().getDeviceManager().getDevice(device), device, new LinkedList<>(Collections.singletonList(fileSource)));
         });
@@ -902,8 +936,8 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         fileSelects = mUtil.deepCopyList(fileSelects);
         FileSendDialog dialog = new FileSendDialog(this, fileSelects.size());
         List<MessageFileContent> finalFileSelects = fileSelects;
-        dialog.setOnDeviceSelect(device -> {
-            LANService.getInstance().fileSend(LANService.getInstance().getDeviceManager().getDevice(device), device, new LinkedList<>(finalFileSelects));
+        dialog.setOnDeviceSelect(devices -> {
+            LANService.getInstance().fileSendGroup(devices, new LinkedList<>(finalFileSelects));
             fragmentFiles.clearSelect();
             finalFileSelects.clear();
             DataCenterActivity.this.fileSelects.clear();
@@ -936,8 +970,8 @@ public class DataCenterActivity extends BaseActivity implements View.OnClickList
         }
         FileSendDialog dialog = new FileSendDialog(this, fileSelects.size());
         List<MessageFileContent> finalFileSelects = fileSelects;
-        dialog.setOnDeviceSelect(device -> {
-            LANService.getInstance().fileSend(LANService.getInstance().getDeviceManager().getDevice(device), device, new LinkedList<>(finalFileSelects));
+        dialog.setOnDeviceSelect(devices -> {
+            LANService.getInstance().fileSendGroup(devices, new LinkedList<>(finalFileSelects));
             fragmentFiles.clearSelect();
             finalFileSelects.clear();
             DataCenterActivity.this.fileSelects.clear();

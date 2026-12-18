@@ -18,6 +18,14 @@ public class ThreadUtils {
     // 全局默认20可用个线程
     public static final ExecutorService EXECUTOR_SERVICE = Executors.newFixedThreadPool(20);
 
+    /**
+     * 文件字节流的派发器：群发时最多 4 台同时在传，同一台设备始终按提交顺序串行。
+     * <p>4 这个数是权衡出来的，不是拍的：局域网总带宽是共享的，再多开并行也只是把同一份带宽切得更碎，
+     * 而每台并发都要吃一份读盘缓冲和逐字节混淆的 CPU，手机端再往上加只会互相拖慢。真正的收益在于
+     * 后一台不必等前一台传完——原来单条消费线程排队时，对方界面上会长时间显示「传输中」却一点进度没有。</p>
+     */
+    public static final SerialPerKeyExecutor SEND_EXECUTOR = new SerialPerKeyExecutor(4);
+
     public static void run(Runnable task, boolean isView) {
         if (isView) {
             try {

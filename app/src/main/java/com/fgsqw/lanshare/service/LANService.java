@@ -385,6 +385,19 @@ public class LANService extends BaseService {
      * @throws IOException 如果连接失败
      */
     public Socket createSocket(Device device) throws IOException {
+        return createSocket(device, true);
+    }
+
+    /**
+     * 创建 Socket 连接
+     *
+     * @param device     目标设备
+     * @param notifyFail 连不上时是否单独弹提示。群发要传 {@code false}：N 台离线就弹 N 条 Toast 叠在一起，
+     *                   改由 {@code FileTransferManager#fileSendGroup} 攒成一个汇总。
+     * @return Socket 连接
+     * @throws IOException 如果连接失败
+     */
+    public Socket createSocket(Device device, boolean notifyFail) throws IOException {
         Socket socket = null;
         try {
             socket = makeSocket(device);
@@ -392,7 +405,9 @@ public class LANService extends BaseService {
             logger.error("error: ", e);
         }
         if (socket == null || !socket.isConnected()) {
-            T.s(String.format(getString(R.string.connection_to_device_failed), device.getDevName()));
+            if (notifyFail) {
+                T.s(String.format(getString(R.string.connection_to_device_failed), device.getDevName()));
+            }
             throw new IOException("Connection to device failed");
         }
         return socket;
@@ -471,6 +486,13 @@ public class LANService extends BaseService {
      */
     public void fileSend(Device fromDevice, Device device, List<MessageFileContent> fileList) {
         fileTransferManager.fileSend(fromDevice, device, fileList);
+    }
+
+    /**
+     * 文件群发：同一批文件发给多台设备，每台一条独立传输、一条独立进度。
+     */
+    public void fileSendGroup(List<Device> targets, List<MessageFileContent> fileList) {
+        fileTransferManager.fileSendGroup(targets, fileList);
     }
 
     /**

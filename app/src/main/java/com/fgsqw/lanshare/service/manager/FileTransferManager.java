@@ -29,6 +29,7 @@ import java.io.*;
 import java.net.Socket;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Lock;
 
 /**
@@ -380,6 +381,126 @@ public class FileTransferManager {
         } catch (Exception e) {
             logger.error("error: ", e);
             IOUtil.closeIO(input, output, socket);
+        }
+    }
+
+    /**
+     * 文件群发：把同一批文件发给多台设备，每台一条独立传输。
+     * <p>与逐台手点相比，这里必须多做三件事，少一件就会静默出错：</p>
+     * <ol>
+     *     <li><b>每台一份记录拷贝并清掉主键</b>。本地消息表拿 {@code id = fileId} 做 upsert
+     *     （{@code MesssageDButil#addOrUpdateListMessage}），而 {@code FileSenderV5#send} 是
+     *     就地往这些对象上写 fileId/id/toUser 的；N 台共用同一份对象，后一台会把前一台的气泡和
+     *     进度整条盖掉，看上去就是「只发成功了一台」。</li>
+     *     <li><b>连接阶段静默、结果汇总</b>。逐台各弹一条「连接 xx 失败」在群发时会叠成一摞。</li>
+     *     <li><b>挑掉不能发的目标</b>：本机自己（回环一份重复记录），以及找不到出口网卡的设备
+     *     （{@code getDevice} 返回 null 时，V5 一上手 {@code fromDevice.getUniqueUUid()} 就 NPE）。</li>
+     * </ol>
+     * <p>只有一台目标时完全走原来的单发路径，连提示都和今天一样，群发的汇总只在真群发时出现。</p>
+     *
+     * @param targets  目标设备（可以含占位项与重复项，内部会挑干净）
+     * @param fileList 待发文件；本方法自己拷贝，调用方可以放心继续持有
+     */
+    public void fileSendGroup(List<Device> targets, List<MessageFileContent> fileList) {
+        if (targets == null || targets.isEmpty() || fileList == null || fileList.isEmpty()) {
+            T.s(R.string.file_send_group_no_target);
+            return;
+        }
+        if (targets.size() == 1) {
+            Device only = targets.get(0);
+            fileSend(deviceManager.getDevice(only), only, new LinkedList<>(fileList));
+            return;
+        }
+        // target -> 本机出口设备。用 LinkedHashMap 保住界面上的顺序，Device 没有重写 equals，按身份入表。
+        Map<Device, Device> routes = new LinkedHashMap<>();
+        int skipped = 0;
+        for (Device target : targets) {
+            boolean isSelf = target != null && target.getUniqueUUid() != null
+                    && target.getUniqueUUid().equals(Config.uniqueUUid);
+            if (target == null || StringUtils.isEmpty(target.getDevIP()) || isSelf) {
+                skipped++;
+                continue;
+            }
+            Device from = deviceManager.getDevice(target);
+            if (from == null || routes.containsKey(target)) {
+                skipped++;
+                continue;
+            }
+            routes.put(target, from);
+        }
+        if (routes.isEmpty()) {
+            T.s(R.string.file_send_group_no_target);
+            return;
+        }
+        final int started = routes.size();
+        // 汇总只看「连接建没建成」：握手要等对方点接受，可能挂很久，不能让它拖着这条提示。
+        AtomicInteger settling = new AtomicInteger(started);
+        AtomicInteger failed = new AtomicInteger(skipped);
+        for (Map.Entry<Device, Device> route : routes.entrySet()) {
+            List<MessageFileContent> copy = copyForTarget(fileList);
+            ThreadUtils.runThread(() -> fileSendQuiet(route.getValue(), route.getKey(), copy,
+                    targets.size(), settling, failed));
+        }
+    }
+
+    /**
+     * 一台一份拷贝：浅拷贝就够（{@code Object#clone}），标量字段各自独立；文件夹的子项树由
+     * {@code FileSenderV5#send} 每次重建，不共享。清掉 fileId 才拿得到新随机 UUID，进度才不会串台。
+     */
+    private List<MessageFileContent> copyForTarget(List<MessageFileContent> fileList) {
+        List<MessageFileContent> copy = mUtil.deepCopyList(fileList);
+        for (MessageFileContent content : copy) {
+            content.setId(null);
+            content.setFileId(null);
+        }
+        return copy;
+    }
+
+    /**
+     * 单发流程的静默版：连接失败不弹 Toast，只把这一台记进失败数，等最后一台落定时汇总一条。
+     *
+     * @param total 用户挑中的台数（含被跳过的），汇总文案按它算成功台数
+     */
+    private void fileSendQuiet(Device fromDevice, Device device, List<MessageFileContent> fileList,
+                              int total, AtomicInteger settling, AtomicInteger failed) {
+        Socket socket;
+        try {
+            socket = service.createSocket(device, false);
+        } catch (IOException e) {
+            logger.error("error: ", e);
+            failed.incrementAndGet();
+            settleGroupSend(total, settling, failed);
+            return;
+        }
+        // 连接建好就先销账：后面 handleSend 里等对方同意的那段不计入群发汇总。
+        settleGroupSend(total, settling, failed);
+        InputStream input = null;
+        OutputStream output = null;
+        try {
+            input = socket.getInputStream();
+            output = socket.getOutputStream();
+            TimeUnit.MILLISECONDS.sleep(10);
+            handleSend(fromDevice, device, socket, new CustomDataInputStream(input),
+                    new CustomDataOutputStream(output), fileList);
+        } catch (Exception e) {
+            logger.error("error: ", e);
+            IOUtil.closeIO(input, output, socket);
+        }
+    }
+
+    /** 最后一台落定时汇总一条提示，中间过程不打扰用户（{@code T} 自己会切回主线程）。 */
+    private void settleGroupSend(int total, AtomicInteger settling, AtomicInteger failed) {
+        if (settling.decrementAndGet() != 0) {
+            return;
+        }
+        int fail = failed.get();
+        int sent = total - fail;
+        if (sent <= 0) {
+            T.s(R.string.file_send_group_all_failed);
+        } else if (fail > 0) {
+            T.s(R.string.file_send_group_partial, sent, fail);
+        } else {
+            T.s(R.string.file_send_group_started, sent);
         }
     }
 

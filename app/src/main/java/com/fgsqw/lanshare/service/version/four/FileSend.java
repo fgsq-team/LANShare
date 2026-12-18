@@ -256,6 +256,14 @@ public class FileSend implements ParameterizedTaskQueue.TaskProcessor<SendTask> 
 
     @Override
     public void process(SendTask taskParameter) {
+        // 与 V5 同法：消费线程只派发，字节流按设备分队并行、同队串行（见 `ThreadUtils.SEND_EXECUTOR`）。
+        String key;
+        Socket socket = taskParameter.getSocket();
+        key = socket == null ? "unknown" : String.valueOf(socket.getRemoteSocketAddress());
+        ThreadUtils.SEND_EXECUTOR.execute(key, () -> runTask(taskParameter));
+    }
+
+    private void runTask(SendTask taskParameter) {
         try {
             handleFileTransfer(taskParameter.getFileTransfer(), taskParameter.getSocket(), taskParameter.isEncData());
         } catch (Exception e) {

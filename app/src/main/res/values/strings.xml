@@ -347,6 +347,10 @@
     <string name="extension_settings">扩展设置</string>
     <string name="applications">个应用</string>
     <string name="selected_x_file">已选择%d个文件</string>
+    <string name="file_send_group_no_target">没有可发送的设备，请确认对方在线</string>
+    <string name="file_send_group_started">已发往 %1$d 台设备</string>
+    <string name="file_send_group_partial">已发往 %1$d 台设备，%2$d 台未能送达</string>
+    <string name="file_send_group_all_failed">文件没发出去：这些设备都没连上</string>
     <string name="all_images">所有图片</string>
     <string name="all_videos">所有视频</string>
     <string name="clear_all_messages">清空所有消息</string>
