@@ -104,14 +104,16 @@ public class ChatAdapter extends EmptyAwareAdapter<RecyclerView.ViewHolder> {
         AbsMsgHolder absMsgHolder = (AbsMsgHolder) viewHolder;
         absMsgHolder.setCheckVisibility(checkMode);
         absMsgHolder.setCheck(messageContent.isChecked());
+        absMsgHolder.setCheckIndicatorOnly();
         // 头像
         if (messageContent.getDevMode() == Device.WINDOWS) {
             absMsgHolder.setHeaderRes(mContext, options, R.drawable.ic_pc);
         } else {
             absMsgHolder.setHeaderRes(mContext, options, R.drawable.ic_phone);
         }
-        // 设置文本可自由复制
-        absMsgHolder.setTextIsSelectable(messageContent.isTextSelection());
+        // 设置文本可自由复制。多选模式下先关掉: 「可选中」等同「可点击」,
+        // 落在正文上的点击会被 TextView 自己吃掉, 整条 item 的选中切换收不到事件。
+        absMsgHolder.setTextIsSelectable(!checkMode && messageContent.isTextSelection());
         // 设置消息
         absMsgHolder.setContentText(messageContent.getContent());
         // 设置用户名
@@ -219,26 +221,16 @@ public class ChatAdapter extends EmptyAwareAdapter<RecyclerView.ViewHolder> {
             } else {
                 msgHolder.message.setOnTouchListener(copyTouchListener);
             }
-            if (msgHolder.checkBox != null) {
-                // checkbox 仅作为选中状态指示，点击由整条 item 统一处理，避免重复触发
-                msgHolder.checkBox.setClickable(false);
-                msgHolder.checkBox.setFocusable(false);
-            } else {
-                messageContent.setChecked(false);
-            }
         }
         viewHolder.itemView.setOnClickListener((v) -> {
             if (checkMode) {
-                // 多选模式下点击 item 任意位置切换选中状态
-                if (absMsgHolder instanceof MsgHolder) {
-                    MsgHolder msgHolder = (MsgHolder) absMsgHolder;
-                    if (msgHolder.checkBox != null) {
-                        boolean newCheck = !messageContent.isChecked();
-                        messageContent.setChecked(newCheck);
-                        msgHolder.checkBox.setChecked(newCheck);
-                        if (mCheckedChangeListener != null) {
-                            mCheckedChangeListener.onItemCheckedChanged(newCheck, messageContent, position);
-                        }
+                // 多选模式下点击 item 任意位置切换选中状态; 时间分隔项不参与(与 getSelectableCount 同口径)
+                if (itemViewType != TYPE_TIME_MSG) {
+                    boolean newCheck = !messageContent.isChecked();
+                    messageContent.setChecked(newCheck);
+                    absMsgHolder.setCheck(newCheck);
+                    if (mCheckedChangeListener != null) {
+                        mCheckedChangeListener.onItemCheckedChanged(newCheck, messageContent, position);
                     }
                 }
             } else if (mListener != null) {

@@ -37,4 +37,8 @@ public class AbsMsgHolder extends RecyclerView.ViewHolder  {
         // empty function
     }
 
+    public void setCheckIndicatorOnly() {
+        // empty function
+    }
+
 }

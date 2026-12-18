@@ -457,6 +457,17 @@ public class MesssageDButil extends SQLiteOpenHelper {
     }
 
     /**
+     * 改绑时间分隔行(时间行的绑定 id 存在 toUser 列)
+     *
+     * @param timeId 时间行 ID
+     * @param bindId 新的绑定消息 ID
+     */
+    public void updateBindId(String timeId, String bindId) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.execSQL("update " + TABLE_NAME + " set toUser = ?1 where id = ?2 ", new Object[]{bindId, timeId});
+    }
+
+    /**
      * 查询所有消息
      *
      * @return 消息列表

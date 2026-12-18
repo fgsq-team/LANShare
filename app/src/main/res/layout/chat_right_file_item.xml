@@ -9,15 +9,17 @@
     android:focusable="true"
     android:nextFocusRight="@+id/main_scan_code"
     android:orientation="horizontal"
-    android:padding="5dp">
+    android:padding="5dp"
+    android:paddingLeft="12dp"
+    android:paddingStart="12dp">
 
+    <!-- 勾选框统一贴行首 12dp(与文本行一致); margin 少 7dp 抵掉多出来的内缩, 气泡位置不动 -->
     <CheckBox
         android:id="@+id/chat_item_check_box"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical"
-        android:layout_marginTop="5dp"
-        android:layout_marginRight="10dp" />
+        android:layout_marginRight="3dp" />
 
     <RelativeLayout
         android:layout_width="match_parent"

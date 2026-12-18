@@ -745,6 +745,58 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
         }
     }
 
+    /**
+     * 按当前列表重算时间分隔行的归属。
+     * <p>
+     * 一条时间行只绑定在它下面第一条消息上,但删掉那条消息并不代表这一段时间没有消息了:
+     * 同段还有别的消息时把时间行改绑到剩下的第一条,整段被删空才真正删掉时间行。
+     *
+     * @param save 是否同步写库,列表还没落库时只修内存
+     */
+    private void repairTimeRows(boolean save) {
+        for (int i = messageContentList.size() - 1; i >= 0; i--) {
+            MessageContent item = messageContentList.get(i);
+            if (item.getViewType() != ChatAdapter.TYPE_TIME_MSG) {
+                continue;
+            }
+            MessageTimeContent timeContent = (MessageTimeContent) item;
+            if (containsId(timeContent.getBindId())) {
+                continue;
+            }
+            // 绑定的消息没了:后面还有同段消息就改绑到第一条,整段删空才删掉时间行
+            String nextId = null;
+            if (i + 1 < messageContentList.size()) {
+                MessageContent after = messageContentList.get(i + 1);
+                if (after.getViewType() != ChatAdapter.TYPE_TIME_MSG) {
+                    nextId = after.getId();
+                }
+            }
+            if (nextId == null) {
+                messageContentList.remove(i);
+                if (save) {
+                    messsageDButil.delMessage(timeContent.getId());
+                }
+            } else {
+                timeContent.setBindId(nextId);
+                if (save) {
+                    messsageDButil.updateBindId(timeContent.getId(), nextId);
+                }
+            }
+        }
+    }
+
+    private boolean containsId(String id) {
+        if (StringUtils.isEmpty(id)) {
+            return false;
+        }
+        for (MessageContent content : messageContentList) {
+            if (id.equals(content.getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void deleteList(List<MessageContent> messageContents) {
         for (MessageContent messageContent : messageContents) {
             messsageDButil.delMessage(messageContent.getId());
@@ -753,7 +805,6 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
 
     public void delMessage(MessageContent messageContent, boolean save) {
         if (save) {
-            deleteBindTime(messageContent.getId());
             messsageDButil.delMessage(messageContent.getId());
         }
         if (messageContent instanceof MessageFileContent) {
@@ -766,19 +817,10 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
                 }
             });
         }
-        List<MessageContent> times = new ArrayList<>();
-        for (MessageContent content : messageContentList) {
-            if (content.getViewType() == ChatAdapter.TYPE_TIME_MSG) {
-                MessageTimeContent timeContent = (MessageTimeContent) content;
-                if (Objects.equals(messageContent.getId(), timeContent.getBindId())) {
-                    times.add(content);
-                    break;
-                }
-            }
-        }
-        messageContentList.removeAll(times);
         // 移除数据
         messageContentList.remove(messageContent);
+        // 时间行归属可能在删除后变了(整段删空才删时间行)
+        repairTimeRows(save);
         // 更新列表
         chatAdapter.refresh();
     }
@@ -1105,15 +1147,10 @@ public class FragmentChat extends BaseFragment implements View.OnClickListener,
         list.retainAll(checkedMessageList);
         messageContentList.removeAll(list);
         for (MessageContent messageContent : list) {
-            String timeId = messsageDButil.queryByBindId(messageContent.getId());
-            if (!StringUtils.isEmpty(timeId)) {
-                messsageDButil.delMessage(timeId);
-                MessageContent content = new MessageContent();
-                content.setId(timeId);
-                messageContentList.remove(content);
-            }
             messsageDButil.delMessage(messageContent.getId());
         }
+        // 被删的消息可能只是某一段时间的开头,时间行要留给这一段剩下的消息
+        repairTimeRows(true);
         chatAdapter.refresh();
         checkedMessageList.clear();
     }

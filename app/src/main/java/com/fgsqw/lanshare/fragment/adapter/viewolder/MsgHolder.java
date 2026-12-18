@@ -61,5 +61,18 @@ public class MsgHolder extends AbsMsgHolder {
         checkBox.setChecked(check);
     }
 
+    /**
+     * 勾选框退化成纯指示器: 它自己可点的话, 点上去只是它内部翻状态就消费掉了,
+     * 整条 item 的统一切换收不到回调, 底部的「已选择」计数自然不动。
+     */
+    @Override
+    public void setCheckIndicatorOnly() {
+        if (checkBox == null) {
+            return;
+        }
+        checkBox.setClickable(false);
+        checkBox.setFocusable(false);
+    }
+
 
 }
