@@ -55,8 +55,12 @@ public class DeviceManager {
     /** Web 设备列表 */
     public final Map<String, Device> onLineWebDevices = new ConcurrentHashMap<>();
     
-    /** 本机设备信息列表 */
-    public Set<Device> localDevices = Collections.synchronizedSet(new HashSet<>());
+    /**
+     * 本机设备信息列表，<b>整份替换、不原地改</b>。
+     * <p>以前刷新是 clear 再 addAll，中间有个空窗：发送路径正好踩上就从 {@link #getDevice} 拿到
+     * null，遍历中的 UdpServerManager 还会撞上并发修改。换成换引用之后，读侧永远看到完整的一份。</p>
+     */
+    public volatile Set<Device> localDevices = new HashSet<>();
     
     /** IPv6 网络信息列表 */
     public List<NetInfo> ipv6NetInfoList = new ArrayList<>();
@@ -64,8 +68,14 @@ public class DeviceManager {
     /** 当前 IP 地址 */
     private String currentIp = "";
     
-    /** 运行状态标志 */
-    private boolean running = true;
+    /** 运行状态标志：现在是扫描循环唯一的停止条件（UDP 渠道停启不再影响它），跨线程读要 volatile */
+    private volatile boolean running = true;
+
+    /**
+     * UDP 广播通道是否开着。扫描循环里只有「向广播地址报本机上线」这一段依赖它，
+     * 本机枚举和超时剔除任何模式都要跑，所以用这个开关区分，而不是让 UDP 渠道独占整条循环。
+     */
+    private volatile boolean udpChannel;
     
     /** 多播锁,用于保持 WiFi 多播 */
     private WifiManager.MulticastLock multicastLock;
@@ -386,18 +396,28 @@ public class DeviceManager {
     }
 
     /**
+     * 重新枚举本机网卡，刷新 {@link #localDevices}，网络变了顺带通知界面更新 IP。
+     * <p>这一步和走哪条发现通道无关：顶栏的 IP、以及发送时 {@link #getDevice} 要取的本机设备，
+     * 全都来自这里。只选 mDNS 时 UDP 渠道根本不启动，所以它不能再挂在 UDP 上。</p>
+     */
+    public void refreshSelfDevices() {
+        localDevices = new HashSet<>(getSelfDevices());
+    }
+
+    /**
      * 局域网扫描设备
-     * <p>定时广播设备在线状态,并清理超时设备</p>
+     * <p>定时刷新本机信息、广播本机上线，并清理超时设备</p>
      */
     public void scanDevices() {
         logger.debug("scanDevices：" + running);
         ThreadUtils.runThread(() -> {
             while (running) {
-                localDevices.clear();
-                localDevices.addAll(getSelfDevices());
-                for (Device selfDevice : localDevices) {
+                refreshSelfDevices();
+                // 取一份快照：这一轮里字段可能被下一轮整个换掉，遍历中换引用比原地清空安全
+                Set<Device> selfDevices = localDevices;
+                for (Device selfDevice : selfDevices) {
                     try {
-                        if (!com.fgsqw.lanshare.utils.StringUtils.isEmpty(selfDevice.getDevBrotIP())) {
+                        if (udpChannel && !com.fgsqw.lanshare.utils.StringUtils.isEmpty(selfDevice.getDevBrotIP())) {
                             DataEnc dataEnc = makeDataEncUdp(selfDevice, null, 1024);
                             dataEnc.setCmd(LCmd.UDP_GET_DEVICES);
                             UDPTools.sendData(new DatagramSocket(), dataEnc, 
@@ -468,5 +488,16 @@ public class DeviceManager {
      */
     public void setRunning(boolean running) {
         this.running = running;
+    }
+
+    /**
+     * 标记 UDP 广播通道的开关，由 {@code UdpDiscoverer} 的启停负责调用。
+     * <p>注意这里不再动 {@link #running}：那条扫描循环管着本机枚举和超时剔除，是模式无关的，
+     * 切到「仅 mDNS」时把它停掉会让顶栏 IP 消失、发送拿不到本机设备。</p>
+     *
+     * @param udpChannel UDP 广播通道是否在跑
+     */
+    public void setUdpChannel(boolean udpChannel) {
+        this.udpChannel = udpChannel;
     }
 }

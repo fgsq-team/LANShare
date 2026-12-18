@@ -73,6 +73,11 @@ public class DiscoveryManager implements DeviceSink {
     public synchronized void startAll(Context context) {
         appContext = context.getApplicationContext();
         started = true;
+        // 本机网卡枚举和 5 秒一轮的刷新跟走哪条通道无关：只选 mDNS 时 UDP 渠道压根不启动，
+        // 这段原来挂在 UdpDiscoverer.start() 里，于是顶栏 IP 取不到、发送也从 getDevice 拿到 null。
+        // 先同步刷一次，紧接着起的 UDP 渠道广播本机上线时才不会读到空表。
+        deviceManager.refreshSelfDevices();
+        deviceManager.scanDevices();
         applyMode(DiscoveryMode.read(appContext));
     }
 

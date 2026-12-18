@@ -40,9 +40,8 @@ public class UdpDiscoverer implements DeviceDiscoverer {
         running = true;
         // 启动 UDP 接收（发现包、上下线、消息都走它）
         udpServerManager.startServer();
-        // 定时广播本机上线并剔除超时设备
-        deviceManager.setRunning(true);
-        deviceManager.scanDevices();
+        // 扫描循环归 DiscoveryManager 起（本机枚举各模式都要），这里只放开「向广播地址报上线」那一段
+        deviceManager.setUdpChannel(true);
         deviceManager.notifyAllDevicesOnline();
     }
 
@@ -53,7 +52,9 @@ public class UdpDiscoverer implements DeviceDiscoverer {
         }
         running = false;
         udpServerManager.stop();
-        deviceManager.setRunning(false);
+        // 只关广播：把 deviceManager.setRunning(false) 放这儿会让切到「仅 mDNS」时连本机枚举
+        // 一起停掉，顶栏 IP 变占位文案、发送拿不到本机设备
+        deviceManager.setUdpChannel(false);
     }
 
     @Override
