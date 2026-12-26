@@ -67,6 +67,8 @@ public class Config {
     // 日志保存
     public static boolean SAVE_LOG = false;
     public static  boolean DEFAULT_SELECT_ONLY_ONE_DEVICE = false;
+    // 收到同名文件/文件夹时直接覆盖（默认关，加 (n) 避重名）
+    public static boolean OVERWRITE_EXISTING_FILE = false;
     // 日志保存路径
     public static String SAVE_LOG_PATH;
     // 文件夹名称
@@ -140,6 +142,7 @@ public class Config {
         Config.SYNC_NOTIFICATION = prefUtil.getBoolean(PreConfig.SYNC_NOTIFICATION, false);
         Config.MEDIA_SYNC = prefUtil.getBoolean(PreConfig.MEDIA_SYNC, false);
         Config.DEFAULT_SELECT_ONLY_ONE_DEVICE = prefUtil.getBoolean(PreConfig.DEFAULT_SELECT_ONLY_ONE_DEVICE, false);
+        Config.OVERWRITE_EXISTING_FILE = prefUtil.getBoolean(PreConfig.OVERWRITE_EXISTING_FILE, false);
         Config.USER_NAME = prefUtil.getString(PreConfig.USER_NAME, "");
         String decrypt = null;
         try {

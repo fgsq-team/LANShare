@@ -76,6 +76,8 @@ public class PreConfig {
     // 设备发现模式：0=UDP 1=mDNS 2=混合（见 DiscoveryMode）
     public static String DISCOVERY_MODE = "discovery_mode";
     public static String DEFAULT_SELECT_ONLY_ONE_DEVICE = "setting_default_select_only_one_device_switch";
+    // 收到同名文件/文件夹时直接覆盖（默认关，加 (n) 避重名）
+    public static String OVERWRITE_EXISTING_FILE = "overwrite_existing_file";
 //    public static String MEDIA_SYNC_FOLDER_TO_USER_UUID = "media_sync_folder_to_user_uuid";
 
 

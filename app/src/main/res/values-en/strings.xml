@@ -168,6 +168,8 @@
     <string name="enter_search_content">Please enter search content</string>
     <string name="show_hidden_files">Show Hidden Files</string>
     <string name="show_hidden_files_detail">Whether to display hidden files in file management</string>
+    <string name="overwrite_existing_file">Overwrite Existing Files</string>
+    <string name="overwrite_existing_file_detail">When enabled, received files or folders with the same name are overwritten directly instead of being renamed with a number</string>
     <string name="tcp_port">File Receive / Web Service Port</string>
     <string name="tcp_port_detail">Port for receiving files and web services</string>
     <string name="udp_port">UDP Port (Not recommended to change)</string>
@@ -692,4 +694,6 @@
     <string name="loc_local_time">"\nLocal time: "</string>
     <string name="log_upload_title">Describe the issue (optional)</string>
     <string name="log_upload_hint">Optional, up to 300 characters</string>
+    <string name="choose_folder">Choose</string>
+    <string name="pick_save_path_failed">Cannot read the selected folder, please enter the path manually</string>
 </resources>

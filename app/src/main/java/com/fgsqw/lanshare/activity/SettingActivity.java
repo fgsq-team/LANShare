@@ -2,11 +2,14 @@ package com.fgsqw.lanshare.activity;
 
 import android.annotation.SuppressLint;
 import android.app.NotificationManager;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -18,6 +21,8 @@ import android.view.View;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
+import com.google.android.material.button.MaterialButton;
+
 import com.fgsqw.lanshare.App;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.base.BaseActivity;
@@ -26,6 +31,7 @@ import com.fgsqw.lanshare.config.PreConfig;
 import com.fgsqw.lanshare.dialog.EditTextDialog;
 import com.fgsqw.lanshare.dialog.InfoDialog;
 import com.fgsqw.lanshare.input.RemoteKeyboard;
+import com.fgsqw.lanshare.pojo.StorageInfo;
 import com.fgsqw.lanshare.service.LANService;
 import com.fgsqw.lanshare.service.discovery.DiscoveryMode;
 import com.fgsqw.lanshare.toast.T;
@@ -35,10 +41,13 @@ import com.fgsqw.lanshare.utils.LanguageUtils;
 import com.fgsqw.lanshare.utils.LLog;
 import com.fgsqw.lanshare.utils.PermissionsUtils;
 import com.fgsqw.lanshare.utils.PrefUtil;
+import com.fgsqw.lanshare.utils.StorageUtils;
 import com.fgsqw.lanshare.utils.ThreadUtils;
 import com.fgsqw.lanshare.update.AppUpdater;
 import com.fgsqw.lanshare.web.LHttpServer;
 
+import java.io.File;
+import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -48,16 +57,19 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         SeekBar.OnSeekBarChangeListener {
 
     public static final int SETTING_REQUEST_CODE = 0x0000f01e; // Only use bottom 16 bits
+    private static final int REQUEST_PICK_SAVE_PATH = 0x0000f01f;
 
     ImageView setting_exit_img;
     LinearLayout setting_dev_name;
     LinearLayout setting_save_path;
+    MaterialButton btn_choose_save_path;
     LinearLayout setting_message_key;
     LinearLayout setting_save_message;
     LinearLayout setting_not_recv_dialog;
     LinearLayout setting_open_media_internal_player;
     LinearLayout setting_media_select_model;
     LinearLayout setting_check_show_hidden_files;
+    LinearLayout setting_overwrite_existing_file;
     LinearLayout setting_tcp_port;
     LinearLayout setting_udp_port;
     LinearLayout setting_auto_start;
@@ -104,6 +116,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
     Switch setting_save_files_category_path_switch;
     Switch setting_media_sync_switch;
     Switch setting_default_select_only_one_device_switch;
+    Switch setting_overwrite_existing_file_switch;
     SeekBar setting_activity_top_margin_seekbar;
 
     TextView tv_dev_name;
@@ -152,6 +165,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_exit_img = bind(R.id.page_toolbar_back);
         setting_dev_name = bind(R.id.setting_dev_name);
         setting_save_path = bind(R.id.setting_save_path);
+        btn_choose_save_path = bind(R.id.btn_choose_save_path);
         setting_message_key = bind(R.id.setting_message_key);
         setting_save_message = bind(R.id.setting_save_message);
         setting_not_recv_dialog = bind(R.id.setting_not_recv_dialog);
@@ -159,6 +173,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_media_select_model = bind(R.id.setting_media_select_model);
         setting_media_select_model = bind(R.id.setting_media_select_model);
         setting_check_show_hidden_files = bind(R.id.setting_check_show_hidden_files);
+        setting_overwrite_existing_file = bind(R.id.setting_overwrite_existing_file);
         setting_tcp_port = bind(R.id.setting_tcp_port);
         setting_udp_port = bind(R.id.setting_udp_port);
         setting_auto_start = bind(R.id.setting_auto_start);
@@ -205,6 +220,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_save_files_category_path_switch = bind(R.id.setting_save_files_category_path_switch);
         setting_media_sync_switch = bind(R.id.setting_media_sync_switch);
         setting_default_select_only_one_device_switch = bind(R.id.setting_default_select_only_one_device_switch);
+        setting_overwrite_existing_file_switch = bind(R.id.setting_overwrite_existing_file_switch);
 
         setting_activity_top_margin_seekbar = bind(R.id.setting_activity_top_margin_seekbar);
         tv_dev_name = bind(R.id.tv_dev_name);
@@ -225,12 +241,14 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_exit_img.setOnClickListener(this);
         setting_dev_name.setOnClickListener(this);
         setting_save_path.setOnClickListener(this);
+        btn_choose_save_path.setOnClickListener(this);
         setting_message_key.setOnClickListener(this);
         setting_save_message.setOnClickListener(this);
         setting_not_recv_dialog.setOnClickListener(this);
         setting_open_media_internal_player.setOnClickListener(this);
         setting_media_select_model.setOnClickListener(this);
         setting_check_show_hidden_files.setOnClickListener(this);
+        setting_overwrite_existing_file.setOnClickListener(this);
         setting_tcp_port.setOnClickListener(this);
         setting_udp_port.setOnClickListener(this);
         setting_auto_start.setOnClickListener(this);
@@ -277,6 +295,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_save_files_category_path_switch.setOnCheckedChangeListener(this);
         setting_media_sync_switch.setOnCheckedChangeListener(this);
         setting_default_select_only_one_device_switch.setOnCheckedChangeListener(this);
+        setting_overwrite_existing_file_switch.setOnCheckedChangeListener(this);
 
         setting_activity_top_margin_seekbar.setOnSeekBarChangeListener(this);
 
@@ -608,6 +627,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         setting_save_files_category_path_switch.setChecked(prefUtil.getBoolean(PreConfig.SAVE_FILES_CATEGORY, false));
         setting_media_sync_switch.setChecked(prefUtil.getBoolean(PreConfig.MEDIA_SYNC, false));
         setting_default_select_only_one_device_switch.setChecked(prefUtil.getBoolean(PreConfig.DEFAULT_SELECT_ONLY_ONE_DEVICE, true));
+        setting_overwrite_existing_file_switch.setChecked(prefUtil.getBoolean(PreConfig.OVERWRITE_EXISTING_FILE, false));
         tv_tcp_port.setText(String.valueOf(prefUtil.getInt(PreConfig.TCP_PORT, Config.DEFAULT_FILE_SERVER_PORT)));
         tv_udp_port.setText(String.valueOf(prefUtil.getInt(PreConfig.UDP_PORT, Config.DEFAULT_UDP_PORT)));
         setting_activity_top_margin_seekbar.setProgress(prefUtil.getInt(PreConfig.ACTIVITY_TOP_MARGIN, 0));
@@ -725,6 +745,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                     tv_recv_file_path.setText(str);
                 });
                 editTextDialog.setMaxLen(255).show();
+                break;
+            }
+            case R.id.btn_choose_save_path: {
+                pickSavePath();
                 break;
             }
             case R.id.setting_message_key: {
@@ -888,6 +912,10 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                 setting_default_select_only_one_device_switch.setChecked(!setting_default_select_only_one_device_switch.isChecked());
                 break;
             }
+            case R.id.setting_overwrite_existing_file: {
+                setting_overwrite_existing_file_switch.setChecked(!setting_overwrite_existing_file_switch.isChecked());
+                break;
+            }
             case R.id.setting_web_client_manager: {
                 startActivity(new Intent(this, WebClientManagerActivity.class));
                 break;
@@ -1014,6 +1042,11 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                 Config.DEFAULT_SELECT_ONLY_ONE_DEVICE = !isChecked;
                 break;
             }
+            case R.id.setting_overwrite_existing_file_switch: {
+                prefUtil.saveBoolean(PreConfig.OVERWRITE_EXISTING_FILE, isChecked);
+                Config.OVERWRITE_EXISTING_FILE = isChecked;
+                break;
+            }
             case R.id.setting_media_sync_switch: {
                 prefUtil.saveBoolean(PreConfig.MEDIA_SYNC, isChecked);
                 Config.MEDIA_SYNC = !isChecked;
@@ -1025,6 +1058,89 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
                 break;
             }
 
+        }
+    }
+
+    /** 拉起系统目录选择器，选中后直接更新储存路径（手动输入入口仍保留） */
+    private void pickSavePath() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            T.ss(R.string.pick_save_path_failed);
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            String current = prefUtil.getString(PreConfig.FILE_PATH, Config.FILE_SAVE_PATH);
+            Uri initialUri = initialUriOf(current);
+            if (initialUri != null) {
+                intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri);
+            }
+        }
+        try {
+            startActivityForResult(intent, REQUEST_PICK_SAVE_PATH);
+        } catch (ActivityNotFoundException e) {
+            T.ss(R.string.pick_save_path_failed);
+        }
+    }
+
+    private Uri initialUriOf(String path) {
+        try {
+            String root = PermissionsUtils.ROOT_PATH;
+            String abs = path.startsWith(root) ? path : root + (path.startsWith("/") ? path : "/" + path);
+            return PermissionsUtils.path2Uri(abs);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_PICK_SAVE_PATH || resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        String path = uriToSavePath(data.getData());
+        if (path != null) {
+            prefUtil.saveString(PreConfig.FILE_PATH, path);
+            tv_recv_file_path.setText(path);
+        } else {
+            T.ss(R.string.pick_save_path_failed);
+        }
+    }
+
+    /** 把系统目录选择器的 URI 转成 FILE_PATH 所需路径：内部存储用相对根路径，外置卡用绝对路径 */
+    private String uriToSavePath(Uri uri) {
+        try {
+            String docId = DocumentsContract.getDocumentId(uri);
+            if (docId == null) return null;
+            int colon = docId.indexOf(':');
+            String root = colon >= 0 ? docId.substring(0, colon) : "primary";
+            String relative = colon >= 0 ? docId.substring(colon + 1) : docId;
+            if (relative.contains("%")) {
+                relative = URLDecoder.decode(relative.replace("+", "%2B"), "UTF-8");
+            }
+            String rootPath = null;
+            if ("primary".equalsIgnoreCase(root) || "home".equalsIgnoreCase(root)) {
+                rootPath = Environment.getExternalStorageDirectory().getAbsolutePath();
+            } else {
+                for (StorageInfo info : StorageUtils.getStorageList(this)) {
+                    if (root.equalsIgnoreCase(info.getUuid())) {
+                        rootPath = info.getPath();
+                        break;
+                    }
+                }
+            }
+            if (rootPath == null) return null;
+            String path = new File(rootPath, relative).getAbsolutePath();
+            String externalRoot = Environment.getExternalStorageDirectory().getAbsolutePath();
+            if (path.startsWith(externalRoot + File.separator)) {
+                path = path.substring(externalRoot.length());
+            }
+            if (!path.endsWith(File.separator)) path += File.separator;
+            return path;
+        } catch (Exception e) {
+            LLog.error("uriToSavePath", e);
+            return null;
         }
     }
 

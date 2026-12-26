@@ -190,6 +190,8 @@
     <string name="enter_search_content">请输入搜索内容</string>
     <string name="show_hidden_files">显示隐藏文件</string>
     <string name="show_hidden_files_detail">文件管理中是否显示隐藏的文件</string>
+    <string name="overwrite_existing_file">允许覆盖同名文件</string>
+    <string name="overwrite_existing_file_detail">开启后收到同名文件或文件夹时直接覆盖，不再自动加序号新建</string>
     <string name="tcp_port">文件接收/网页服务端口</string>
     <string name="tcp_port_detail">接收文件和网页服务的端口</string>
     <string name="udp_port">UDP端口(不建议更改)</string>
@@ -628,4 +630,6 @@
     <string name="loc_local_time">\n当地时间：</string>
     <string name="log_upload_title">输入问题说明(可选)</string>
     <string name="log_upload_hint">输入问题说明(可选,最大300字符)</string>
+    <string name="choose_folder">选择</string>
+    <string name="pick_save_path_failed">无法读取所选文件夹，请手动输入路径</string>
 </resources>

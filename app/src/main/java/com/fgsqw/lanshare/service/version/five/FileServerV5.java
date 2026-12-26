@@ -325,7 +325,7 @@ public class FileServerV5 {
         File finalDir = ResumeStore.readTarget(stage);
         if (finalDir == null) {
             String path = FileUtil.classifyFile(Config.FILE_SAVE_PATH, Config.FOLDER);
-            finalDir = FileUtil.avoidDuplication(new File(path, fileItem.getName()));
+            finalDir = FileUtil.landingFile(new File(path, fileItem.getName()));
             if (!finalDir.exists()) {
                 finalDir.mkdirs();
             }
@@ -395,13 +395,13 @@ public class FileServerV5 {
         List<MessageFileContent> children = fileItem.getChildren();
         String path = FileUtil.classifyFile(Config.FILE_SAVE_PATH, Config.FOLDER);
         File folderFile = new File(path, fileItem.getName());
-        folderFile = FileUtil.avoidDuplication(folderFile);
+        folderFile = FileUtil.landingFile(folderFile);
         if (!folderFile.exists()) {
             folderFile.mkdirs();
         }
         long total = 0;
         for (MessageFileContent child : children) {
-            File filePath = FileUtil.avoidDuplication(new File(folderFile, child.getName()));
+            File filePath = FileUtil.landingFile(new File(folderFile, child.getName()));
             File parentFile = filePath.getParentFile();
             if (parentFile != null && !parentFile.exists()) {
                 parentFile.mkdirs();
@@ -614,7 +614,7 @@ public class FileServerV5 {
         if (!folderFile.exists()) {
             folderFile.mkdirs();
         }
-        return FileUtil.avoidDuplication(new File(folderFile, fileItem.getName()));
+        return FileUtil.landingFile(new File(folderFile, fileItem.getName()));
     }
 
     private static boolean isResumable(int fileType) {

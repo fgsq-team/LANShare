@@ -124,7 +124,7 @@ public class FileTransferManager {
                         MessageFolderContent folderContent = (MessageFolderContent) fileContent;
                         DataDec dataDec = new DataDec(recvBuffer);
                         file = new File(FileUtil.classifyFile(Config.FILE_SAVE_PATH, Config.FOLDER), folderContent.getContent());
-                        file = FileUtil.avoidDuplication(file);
+                        file = FileUtil.landingFile(file);
                         for (int j = 0; j < folderContent.getFileCount(); j++) {
                             try {
                                 if (!IOUtil.read(input, dataDec)) break;
@@ -161,7 +161,7 @@ public class FileTransferManager {
                         DataDec dataDec = new DataDec(recvBuffer);
                         String path = FileUtil.classifyFile(Config.FILE_SAVE_PATH, FileUtil.getNameType(fileContent.getContent()));
                         file = new File(path, fileContent.getContent());
-                        file = FileUtil.avoidDuplication(file);
+                        file = FileUtil.landingFile(file);
                         if (encData) {
                             totalRecv = baseRecvDec(client, input, out, dataDec,
                                     fileContent.getLength(), 0, fileContent.getLength(), file, fileContent);

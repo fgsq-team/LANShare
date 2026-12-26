@@ -421,6 +421,18 @@ public class FileUtil {
         return outFile;
     }
 
+    /**
+     * 接收落点：开启「允许覆盖同名文件」时先清掉已存在的同名文件或文件夹，
+     * 直接返回原路径；关闭时维持原版的 (n) 避重名策略。
+     */
+    public static File landingFile(File outFile) {
+        if (!Config.OVERWRITE_EXISTING_FILE || !outFile.exists()) {
+            return avoidDuplication(outFile);
+        }
+        deleteFile(outFile);
+        return outFile;
+    }
+
 
     public static boolean deleteFile(File file) {
         if (file.exists()) {

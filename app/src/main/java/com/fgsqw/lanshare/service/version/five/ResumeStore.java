@@ -225,7 +225,7 @@ public final class ResumeStore {
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
         }
-        File finalFile = FileUtil.avoidDuplication(targetFile);
+        File finalFile = FileUtil.landingFile(targetFile);
         if (part.exists()) {
             if (!part.renameTo(finalFile)) {
                 copyAndDelete(part, finalFile);
@@ -250,7 +250,10 @@ public final class ResumeStore {
         if (parent != null && !parent.exists()) {
             parent.mkdirs();
         }
-        if (target.exists() && target.length() == part.length()) {
+        if (Config.OVERWRITE_EXISTING_FILE) {
+            // 覆盖模式下先清掉旧目标，免得 renameTo 在 Windows / 部分文件系统上因目标已存在而失败
+            deleteQuietly(target);
+        } else if (target.exists() && target.length() == part.length()) {
             // 已存在且大小一致,直接丢弃分段
             deleteQuietly(part);
             return;

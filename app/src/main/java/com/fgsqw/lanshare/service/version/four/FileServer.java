@@ -221,13 +221,13 @@ public class FileServer {
         String path = FileUtil.classifyFile(Config.FILE_SAVE_PATH, Config.FOLDER);
         File folderFile = new File(path, fileItem.getName());
         // 避免重名
-        folderFile = FileUtil.avoidDuplication(folderFile);
+        folderFile = FileUtil.landingFile(folderFile);
         if (!folderFile.exists()) {
             folderFile.mkdirs();
         }
         for (MessageFileContent child : children) {
             File filePath = new File(folderFile, child.getName());
-            filePath = FileUtil.avoidDuplication(filePath);
+            filePath = FileUtil.landingFile(filePath);
             File parentFile = filePath.getParentFile();
             if (parentFile != null && !parentFile.exists()) {
                 parentFile.mkdirs();
@@ -271,7 +271,7 @@ public class FileServer {
             folderFile.mkdirs();
         }
         File filePath = new File(folderFile, fileName);
-        filePath = FileUtil.avoidDuplication(filePath);
+        filePath = FileUtil.landingFile(filePath);
         logger.debug("fileName: {}, fileSize: {}", fileName, fileSize);
         try {
             long total = 0;
