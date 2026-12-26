@@ -695,5 +695,7 @@
     <string name="log_upload_title">Describe the issue (optional)</string>
     <string name="log_upload_hint">Optional, up to 300 characters</string>
     <string name="choose_folder">Choose</string>
+    <string name="pick_save_path_title">Select storage folder</string>
+    <string name="choose_current_folder">Select this folder</string>
     <string name="pick_save_path_failed">Cannot read the selected folder, please enter the path manually</string>
 </resources>

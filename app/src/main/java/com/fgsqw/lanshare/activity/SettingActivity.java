@@ -2,14 +2,12 @@ package com.fgsqw.lanshare.activity;
 
 import android.annotation.SuppressLint;
 import android.app.NotificationManager;
-import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
-import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -31,7 +29,6 @@ import com.fgsqw.lanshare.config.PreConfig;
 import com.fgsqw.lanshare.dialog.EditTextDialog;
 import com.fgsqw.lanshare.dialog.InfoDialog;
 import com.fgsqw.lanshare.input.RemoteKeyboard;
-import com.fgsqw.lanshare.pojo.StorageInfo;
 import com.fgsqw.lanshare.service.LANService;
 import com.fgsqw.lanshare.service.discovery.DiscoveryMode;
 import com.fgsqw.lanshare.toast.T;
@@ -41,13 +38,11 @@ import com.fgsqw.lanshare.utils.LanguageUtils;
 import com.fgsqw.lanshare.utils.LLog;
 import com.fgsqw.lanshare.utils.PermissionsUtils;
 import com.fgsqw.lanshare.utils.PrefUtil;
-import com.fgsqw.lanshare.utils.StorageUtils;
 import com.fgsqw.lanshare.utils.ThreadUtils;
 import com.fgsqw.lanshare.update.AppUpdater;
 import com.fgsqw.lanshare.web.LHttpServer;
 
 import java.io.File;
-import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -740,10 +735,7 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
             }
             case R.id.setting_save_path: {
                 EditTextDialog editTextDialog = new EditTextDialog(this, false, getString(R.string.set_recv_file_path), prefUtil.getString(PreConfig.FILE_PATH, Config.FILE_SAVE_PATH));
-                editTextDialog.setOnClickListener((ok, str) -> {
-                    prefUtil.saveString(PreConfig.FILE_PATH, str);
-                    tv_recv_file_path.setText(str);
-                });
+                editTextDialog.setOnClickListener((ok, str) -> applySavePath(str));
                 editTextDialog.setMaxLen(255).show();
                 break;
             }
@@ -1061,87 +1053,40 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
         }
     }
 
-    /** 拉起系统目录选择器，选中后直接更新储存路径（手动输入入口仍保留） */
+    /** 拉起应用内置目录选择器（与文件浏览同源，不经过系统外置文件管理器） */
     private void pickSavePath() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            T.ss(R.string.pick_save_path_failed);
-            return;
-        }
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            String current = prefUtil.getString(PreConfig.FILE_PATH, Config.FILE_SAVE_PATH);
-            Uri initialUri = initialUriOf(current);
-            if (initialUri != null) {
-                intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri);
-            }
-        }
-        try {
-            startActivityForResult(intent, REQUEST_PICK_SAVE_PATH);
-        } catch (ActivityNotFoundException e) {
-            T.ss(R.string.pick_save_path_failed);
-        }
-    }
-
-    private Uri initialUriOf(String path) {
-        try {
-            String root = PermissionsUtils.ROOT_PATH;
-            String abs = path.startsWith(root) ? path : root + (path.startsWith("/") ? path : "/" + path);
-            return PermissionsUtils.path2Uri(abs);
-        } catch (Exception e) {
-            return null;
-        }
+        Intent intent = new Intent(this, SavePathPickerActivity.class);
+        intent.putExtra(SavePathPickerActivity.EXTRA_INITIAL_PATH,
+                prefUtil.getString(PreConfig.FILE_PATH, Config.FILE_SAVE_PATH));
+        startActivityForResult(intent, REQUEST_PICK_SAVE_PATH);
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_PICK_SAVE_PATH || resultCode != RESULT_OK || data == null || data.getData() == null) {
+        if (requestCode != REQUEST_PICK_SAVE_PATH || resultCode != RESULT_OK || data == null) {
             return;
         }
-        String path = uriToSavePath(data.getData());
-        if (path != null) {
-            prefUtil.saveString(PreConfig.FILE_PATH, path);
-            tv_recv_file_path.setText(path);
+        String path = data.getStringExtra(SavePathPickerActivity.EXTRA_PATH);
+        if (path != null && !path.trim().isEmpty()) {
+            applySavePath(path);
         } else {
             T.ss(R.string.pick_save_path_failed);
         }
     }
 
-    /** 把系统目录选择器的 URI 转成 FILE_PATH 所需路径：内部存储用相对根路径，外置卡用绝对路径 */
-    private String uriToSavePath(Uri uri) {
-        try {
-            String docId = DocumentsContract.getDocumentId(uri);
-            if (docId == null) return null;
-            int colon = docId.indexOf(':');
-            String root = colon >= 0 ? docId.substring(0, colon) : "primary";
-            String relative = colon >= 0 ? docId.substring(colon + 1) : docId;
-            if (relative.contains("%")) {
-                relative = URLDecoder.decode(relative.replace("+", "%2B"), "UTF-8");
-            }
-            String rootPath = null;
-            if ("primary".equalsIgnoreCase(root) || "home".equalsIgnoreCase(root)) {
-                rootPath = Environment.getExternalStorageDirectory().getAbsolutePath();
-            } else {
-                for (StorageInfo info : StorageUtils.getStorageList(this)) {
-                    if (root.equalsIgnoreCase(info.getUuid())) {
-                        rootPath = info.getPath();
-                        break;
-                    }
-                }
-            }
-            if (rootPath == null) return null;
-            String path = new File(rootPath, relative).getAbsolutePath();
-            String externalRoot = Environment.getExternalStorageDirectory().getAbsolutePath();
-            if (path.startsWith(externalRoot + File.separator)) {
-                path = path.substring(externalRoot.length());
-            }
-            if (!path.endsWith(File.separator)) path += File.separator;
-            return path;
-        } catch (Exception e) {
-            LLog.error("uriToSavePath", e);
-            return null;
+    /** 保存路径并立即生效（手动输入与目录选择共用） */
+    private void applySavePath(String path) {
+        prefUtil.saveString(PreConfig.FILE_PATH, path);
+        File dir = new File(path);
+        if (!dir.isAbsolute()) {
+            dir = new File(Environment.getExternalStorageDirectory(), path);
         }
+        Config.FILE_SAVE_PATH = dir.getAbsolutePath() + File.separator;
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        tv_recv_file_path.setText(path);
     }
 
     @Override

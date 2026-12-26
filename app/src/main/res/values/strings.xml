@@ -631,5 +631,7 @@
     <string name="log_upload_title">输入问题说明(可选)</string>
     <string name="log_upload_hint">输入问题说明(可选,最大300字符)</string>
     <string name="choose_folder">选择</string>
+    <string name="pick_save_path_title">选择储存目录</string>
+    <string name="choose_current_folder">选择此目录</string>
     <string name="pick_save_path_failed">无法读取所选文件夹，请手动输入路径</string>
 </resources>

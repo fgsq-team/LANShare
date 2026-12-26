@@ -123,7 +123,10 @@ public class Config {
         if (userName.isEmpty()) {
             prefUtil.saveString(PreConfig.USER_NAME, android.os.Build.MODEL);
         }
-        Config.FILE_SAVE_PATH = new File(Environment.getExternalStorageDirectory(), filePath).getPath() + File.separator;
+        // 绝对路径（如外置 SD 卡）直接用，相对路径才拼到外部存储根目录
+        File pathFile = new File(filePath);
+        Config.FILE_SAVE_PATH = (pathFile.isAbsolute() ? pathFile
+                : new File(Environment.getExternalStorageDirectory(), filePath)).getPath() + File.separator;
         File file = new File(Config.FILE_SAVE_PATH);
         if (!file.exists()) {
             file.mkdirs();
