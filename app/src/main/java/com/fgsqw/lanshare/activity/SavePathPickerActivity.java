@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.button.MaterialButton;
 import com.fgsqw.lanshare.R;
 import com.fgsqw.lanshare.base.BaseActivity;
+import com.fgsqw.lanshare.config.Config;
 import com.fgsqw.lanshare.config.PreConfig;
 import com.fgsqw.lanshare.dialog.SelectStorageDialog;
 import com.fgsqw.lanshare.pojo.StorageInfo;
@@ -75,10 +76,7 @@ public class SavePathPickerActivity extends BaseActivity implements View.OnClick
     /** 把设置里保存的相对/绝对路径统一解析成真实绝对路径 */
     private String resolveInitialPath(String path) {
         if (path != null && !path.trim().isEmpty()) {
-            File dir = new File(path.trim());
-            if (!dir.isAbsolute()) {
-                dir = new File(PermissionsUtils.ROOT_PATH, path.trim());
-            }
+            File dir = Config.resolveSaveDir(path.trim());
             if (dir.isDirectory() && dir.canRead()) {
                 return dir.getAbsolutePath();
             }

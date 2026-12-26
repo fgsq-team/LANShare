@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -1077,15 +1076,13 @@ public class SettingActivity extends BaseActivity implements View.OnClickListene
 
     /** 保存路径并立即生效（手动输入与目录选择共用） */
     private void applySavePath(String path) {
-        prefUtil.saveString(PreConfig.FILE_PATH, path);
-        File dir = new File(path);
-        if (!dir.isAbsolute()) {
-            dir = new File(Environment.getExternalStorageDirectory(), path);
+        File dir = Config.resolveSaveDir(path);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            T.ss(R.string.pick_save_path_failed);
+            return;
         }
         Config.FILE_SAVE_PATH = dir.getAbsolutePath() + File.separator;
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
+        prefUtil.saveString(PreConfig.FILE_PATH, path);
         tv_recv_file_path.setText(path);
     }
 

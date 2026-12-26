@@ -111,6 +111,35 @@ public class Config {
     // GitHub
     public static final String GITHUB = "https://github.com/fgsq-team/LANShare";
 
+    /**
+     * 把设置里保存的路径解析成真实目录。
+     * <p>历史约定：「/Download/LANShare/」这种以斜杠开头的写法是相对外部存储根目录的路径
+     * （真实位置 /storage/emulated/0/Download/LANShare/），不能按 Java 的 isAbsolute() 判断；
+     * 只有落在真实存储卷挂载点下的（/storage/...、外置卡 /storage/XXXX-XXXX/、/sdcard 等）才按绝对路径使用。</p>
+     */
+    public static File resolveSaveDir(String path) {
+        String p = path == null ? "" : path.trim();
+        if (p.isEmpty()) {
+            p = DEFAULT_FILE_SAVE_PATH;
+        }
+        File external = Environment.getExternalStorageDirectory();
+        if (new File(p).isAbsolute() && isVolumeMountPath(p)) {
+            return new File(p);
+        }
+        // new File(parent, child) 对 child 带前导 / 会直接拼成 parent + child，不会丢掉根目录
+        return new File(external, p);
+    }
+
+    private static boolean isVolumeMountPath(String path) {
+        String root = Environment.getExternalStorageDirectory().getAbsolutePath();
+        if (path.equals(root) || path.startsWith(root + File.separator)) {
+            return true;
+        }
+        return path.startsWith("/storage/") || path.equals("/storage")
+                || path.startsWith("/mnt/") || path.equals("/mnt")
+                || path.startsWith("/sdcard");
+    }
+
     public static void initConfig(PrefUtil prefUtil) {
         String filePath = prefUtil.getString(PreConfig.FILE_PATH);
         // 首装要落一个默认值，老装机又把默认值当选择存过一遍，所以只认"还停在旧默认目录"这一种情况搬家；
@@ -123,10 +152,7 @@ public class Config {
         if (userName.isEmpty()) {
             prefUtil.saveString(PreConfig.USER_NAME, android.os.Build.MODEL);
         }
-        // 绝对路径（如外置 SD 卡）直接用，相对路径才拼到外部存储根目录
-        File pathFile = new File(filePath);
-        Config.FILE_SAVE_PATH = (pathFile.isAbsolute() ? pathFile
-                : new File(Environment.getExternalStorageDirectory(), filePath)).getPath() + File.separator;
+        Config.FILE_SAVE_PATH = resolveSaveDir(filePath).getAbsolutePath() + File.separator;
         File file = new File(Config.FILE_SAVE_PATH);
         if (!file.exists()) {
             file.mkdirs();
